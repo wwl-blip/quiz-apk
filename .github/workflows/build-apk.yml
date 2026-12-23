@@ -1,0 +1,57 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+
+      - name: Generate Android scaffold
+        run: |
+          flutter create --platforms=android --org com.example --project-name quiz_app .
+          rm -f test/widget_test.dart
+
+      - name: Configure Android manifest and minSdk
+        run: |
+          cp android_config/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          sed -i -E 's/^([[:space:]]*)minSdkVersion[[:space:]].*/\1minSdkVersion 23/' android/app/build.gradle
+          sed -i -E 's/^([[:space:]]*)minSdk[[:space:]]*=[[:space:]].*/\1minSdk = 23/' android/app/build.gradle
+          grep -n -E 'minSdk' android/app/build.gradle
+
+      - name: Flutter pub get
+        run: flutter pub get
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Run unit tests
+        run: flutter test
+
+      - name: Upload APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quiz_app-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error

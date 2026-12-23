@@ -1,0 +1,99 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:quiz_app/domain/entities/question.dart';
+import 'package:quiz_app/infrastructure/parsers/canonical_document.dart';
+import 'package:quiz_app/infrastructure/parsers/question_splitter.dart';
+
+CanonicalDocument docOf(List<String> lines) => CanonicalDocument(
+      fileName: 'sample.pdf',
+      format: SourceFormat.pdfText,
+      lines: [
+        for (var i = 0; i < lines.length; i++) SourceLine(lines[i], 1, ''),
+      ],
+      pageCount: 1,
+    );
+
+void main() {
+  test('切分单选、多选与分析题，并以速查表回填', () {
+    final doc = docOf([
+      '2027考研政治冲刺8套卷（一）答案及解析',
+      '答案速查',
+      '|1|B|2|AC|',
+      '一、单项选择题',
+      '1. 下列选项正确的是',
+      'A. 甲',
+      'B. 乙',
+      'C. 丙',
+      'D. 丁',
+      '答案 A',
+      '解析：速查表为B，此处用于验证冲突检测',
+      '2. 下列问题中，正确的有',
+      'A. 甲',
+      'B. 乙',
+      'C. 丙',
+      'D. 丁',
+      '答案 AC',
+      '解析：多选解析',
+      '三、材料分析题',
+      '34. 参考答案 (1) 第一要点 (2) 第二要点',
+    ]);
+    final qs = QuestionSplitter.split(doc, docId: 'd1');
+    expect(qs.length, 3);
+    expect(qs[0].qNo, 1);
+    expect(qs[0].answer, 'B');
+    expect(qs[0].reviewStatus, ReviewStatus.conflict);
+    expect(qs[0].conflictNote, contains('速查表'));
+    expect(qs[0].type, QuestionType.single);
+    expect(qs[1].answer, 'AC');
+    expect(qs[1].type, QuestionType.multiple);
+    expect(qs[2].qNo, 34);
+    expect(qs[2].type, QuestionType.essay);
+    expect(qs[2].explanation, contains('第一要点'));
+  });
+
+  test('识别 LaTeX 公式并标记 hasFormula', () {
+    final doc = docOf([
+      '1. 计算 \$\$x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}\$\$ 的值',
+      'A. \$1\$',
+      'B. \$2\$',
+      '答案 A',
+    ]);
+    final qs = QuestionSplitter.split(doc, docId: 'd2');
+    expect(qs.length, 1);
+    expect(qs.first.hasFormula, true);
+  });
+
+  test('重复题号顺延并标记待校对', () {
+    final doc = docOf([
+      '34. 参考答案 (1) 分析题一',
+      '35. 参考答案 (1) 分析题二',
+      '36. 参考答案 (1) 分析题三',
+      '37. 参考答案 (1) 分析题四',
+      '36. 参考答案 (1) 东京审判',
+    ]);
+    final qs = QuestionSplitter.split(doc, docId: 'd3');
+    expect(qs.length, 5);
+    expect(qs.last.qNo, 38);
+    expect(qs.last.reviewStatus, ReviewStatus.needsReview);
+    expect(qs.last.explanation, contains('东京审判'));
+  });
+
+  test('按卷标题切分多套卷文档', () {
+    final doc = docOf([
+      '# 2027考研政治冲刺8套卷（一）答案及解析',
+      '|1|A|',
+      '1. 第一卷第一题',
+      '答案 A',
+      '# 2027考研政治冲刺8套卷（二）答案及解析',
+      '|1|D|',
+      '1. 第二卷第一题',
+      '答案 D',
+    ]);
+    final slices = QuestionSplitter.splitByVolume(doc.lines);
+    expect(slices.length, 2);
+    final qs = QuestionSplitter.split(doc, docId: 'd4');
+    expect(qs.length, 2);
+    expect(qs[0].answer, 'A');
+    expect(qs[1].answer, 'D');
+    expect(qs[0].id, isNot(qs[1].id));
+  });
+}
