@@ -35,9 +35,16 @@ jobs:
       - name: Configure Android manifest and minSdk
         run: |
           cp android_config/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
-          sed -i -E 's/^([[:space:]]*)minSdkVersion[[:space:]].*/\1minSdkVersion 23/' android/app/build.gradle
-          sed -i -E 's/^([[:space:]]*)minSdk[[:space:]]*=[[:space:]].*/\1minSdk = 23/' android/app/build.gradle
-          grep -n -E 'minSdk' android/app/build.gradle
+          if [ -f android/app/build.gradle.kts ]; then
+            echo "使用 Kotlin DSL: build.gradle.kts"
+            sed -i -E 's/minSdk[[:space:]]*=[[:space:]]*flutter\.minSdkVersion/minSdk = 23/' android/app/build.gradle.kts
+            grep -n -E 'minSdk' android/app/build.gradle.kts || true
+          else
+            echo "使用 Groovy DSL: build.gradle"
+            sed -i -E 's/^([[:space:]]*)minSdkVersion[[:space:]].*/\1minSdkVersion 23/' android/app/build.gradle
+            sed -i -E 's/^([[:space:]]*)minSdk[[:space:]]*=[[:space:]].*/\1minSdk = 23/' android/app/build.gradle
+            grep -n -E 'minSdk' android/app/build.gradle || true
+          fi
 
       - name: Flutter pub get
         run: flutter pub get
