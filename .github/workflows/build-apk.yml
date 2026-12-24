@@ -56,6 +56,50 @@ jobs:
       - name: Flutter pub get
         run: flutter pub get
 
+      - name: Patch Android build config (compileSdk 36 + 关闭 R8)
+        run: |
+          # 1) 应用模块 compileSdk 提到 36（flutter_plugin_android_lifecycle 要求 >=36）
+          if [ -f android/app/build.gradle.kts ]; then
+            sed -i -E 's/compileSdk[[:space:]]*=[[:space:]]*flutter\.compileSdkVersion/compileSdk = 36/' android/app/build.gradle.kts
+            sed -i -E 's/compileSdk[[:space:]]*=[[:space:]]*[0-9]+/compileSdk = 36/' android/app/build.gradle.kts
+          else
+            sed -i -E 's/compileSdkVersion[[:space:]]+[0-9]+/compileSdkVersion 36/' android/app/build.gradle
+            sed -i -E 's/compileSdk[[:space:]]*=[[:space:]]*[0-9]+/compileSdk = 36/' android/app/build.gradle
+          fi
+
+          # 2) 所有插件模块也提到 36，避免 AAR 元数据校验失败（file_picker 等还写着 34）
+          find "$HOME/.pub-cache" \( -name 'build.gradle' -o -name 'build.gradle.kts' \) -path '*/android/*' -print0 \
+            | xargs -0 -r sed -i -E 's/compileSdkVersion[[:space:]]+[0-9]+/compileSdkVersion 36/; s/compileSdk[[:space:]]*=[[:space:]]*[0-9]+/compileSdk = 36/'
+
+          # 3) 关闭 release 的 R8 压缩，规避 mlkit 可选语言模块的 missing class 报错
+          if [ -f android/app/build.gradle.kts ]; then
+            cat >> android/app/build.gradle.kts <<'EOF'
+
+          android {
+              buildTypes {
+                  getByName("release") {
+                      isMinifyEnabled = false
+                      isShrinkResources = false
+                  }
+              }
+          }
+          EOF
+          else
+            cat >> android/app/build.gradle <<'EOF'
+
+          android {
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                      shrinkResources false
+                  }
+              }
+          }
+          EOF
+          fi
+
+          grep -n "compileSdk" android/app/build.gradle.kts android/app/build.gradle 2>/dev/null || true
+
       - name: Build release APK
         run: flutter build apk --release
 
