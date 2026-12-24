@@ -3,13 +3,15 @@ enum SourceFormat {
   pdfText,
   pdfScanned,
   docx,
-  html;
+  html,
+  text;
 
   String get label => switch (this) {
         SourceFormat.pdfText => '文本型 PDF',
         SourceFormat.pdfScanned => '扫描件 PDF (OCR)',
         SourceFormat.docx => 'Word 文档',
         SourceFormat.html => 'HTML 文档',
+        SourceFormat.text => '纯文本题库',
       };
 
   static SourceFormat fromString(String v) => SourceFormat.values.firstWhere(

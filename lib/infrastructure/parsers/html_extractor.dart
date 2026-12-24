@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:html/dom.dart' as dom;
@@ -16,7 +17,18 @@ class HtmlExtractor implements TextExtractor {
 
   @override
   Future<CanonicalDocument> extract(String filePath, String fileName) async {
-    final raw = await File(filePath).readAsString();
+    final bytes = await File(filePath).readAsBytes();
+    String raw;
+    try {
+      raw = utf8.decode(bytes, allowMalformed: false);
+    } catch (_) {
+      try {
+        raw = gbk.decode(bytes);
+      } catch (_) {
+        raw = utf8.decode(bytes, allowMalformed: true);
+      }
+    }
+    if (raw.startsWith('\uFEFF')) raw = raw.substring(1);
     final document = parse(raw);
     final body = document.body ?? document.documentElement;
     final lines = <SourceLine>[];

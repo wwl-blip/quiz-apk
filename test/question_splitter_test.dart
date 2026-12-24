@@ -96,4 +96,45 @@ void main() {
     expect(qs[1].answer, 'D');
     expect(qs[0].id, isNot(qs[1].id));
   });
+
+  test('兼容常见通用题库排版', () {
+    final doc = docOf([
+      '1) 判断：该说法正确',
+      'A. 正确',
+      'B. 错误',
+      '正确答案：A',
+      '第2题 下列选项正确的是 A. 甲 B. 乙 C. 丙 D. 丁 答案：B',
+      '3. 五选项题示例',
+      '（A）甲',
+      '（B）乙',
+      '（C）丙',
+      '（D）丁',
+      '（E）戊',
+      '【参考答案】ACE',
+      '4、填空题：____ 是根本',
+      '答案：生产力',
+    ]);
+    final qs = QuestionSplitter.split(doc, docId: 'd5');
+    expect(qs.length, 4);
+    expect(qs[0].answer, 'A');
+    expect(qs[1].answer, 'B');
+    expect(qs[1].options.length, 4);
+    expect(qs[2].answer, 'ACE');
+    expect(qs[2].options.length, 5);
+    expect(qs[3].type, QuestionType.blank);
+    expect(qs[3].answer, '生产力');
+  });
+
+  test('兼容区间式答案速查表', () {
+    final doc = docOf([
+      '答案速查',
+      '1-5 ABCDA',
+      '1. 第一题',
+      '答案 A',
+    ]);
+    final qs = QuestionSplitter.split(doc, docId: 'd6');
+    expect(qs.length, 1);
+    expect(qs.first.answer, 'A');
+    expect(qs.first.reviewStatus, ReviewStatus.ready);
+  });
 }

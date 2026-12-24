@@ -10,6 +10,10 @@ import 'text_extractor.dart';
 
 /// DOCX 抽取器：直接读 OOXML，支持段落、表格、OMML 公式与图片占位。
 class DocxExtractor implements TextExtractor {
+  static const _wrapperTags = {
+    'sdt', 'sdtContent', 'hyperlink', 'smartTag', 'customXml', 'ins', 'moveTo',
+  };
+
   @override
   Future<CanonicalDocument> extract(String filePath, String fileName) async {
     final bytes = await File(filePath).readAsBytes();
@@ -30,7 +34,21 @@ class DocxExtractor implements TextExtractor {
     var section = '';
     var page = 1;
 
-    for (final child in body.childElements) {
+    // 递归收集顶层正文块，兼容内容控件(w:sdt)、超链接等包装容器
+    final blocks = <XmlElement>[];
+    void collectBlocks(XmlElement parent) {
+      for (final child in parent.childElements) {
+        final tag = child.name.local;
+        if (tag == 'p' || tag == 'tbl') {
+          blocks.add(child);
+        } else if (_wrapperTags.contains(tag)) {
+          collectBlocks(child);
+        }
+      }
+    }
+    collectBlocks(body);
+
+    for (final child in blocks) {
       final tag = child.name.local;
       if (tag == 'p') {
         final style = _styleOf(child);

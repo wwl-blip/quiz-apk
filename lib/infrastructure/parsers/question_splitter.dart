@@ -17,11 +17,22 @@ class QuestionSplitter {
   static final _volumeHeader = RegExp(
     r'(套卷|模拟试题|终极预测|冲刺卷|试卷)\s*[（(]\s*([一二三四五六七八九十\d]+)\s*[）)]',
   );
-  static final _questionHeader = RegExp(r'^#*\s*(\d{1,2})\s*[.．、]\s*(.*)$');
-  static final _optionLine = RegExp(r'^#*\s*([A-H])\s*[.．、)）]\s*(.*)$');
+  // 题号兼容：1. / 1． / 1、 / 1) / 1） / 1: / 1： / 第1题 / 1.（无空格） / 三位数题号
+  static final _questionHeader = RegExp(
+      r'^#*\s*(?:第\s*)?(\d{1,3})\s*(?:题\s*[.．、)）:：]?|[.．、)）:：])\s*(.*)$');
+  static final _optionLine = RegExp(r'^#*\s*([A-H])\s*[.．、)）:：]\s*(.*)$');
+  static final _spaceOption = RegExp(r'^#*\s*([A-H])\s+(.+)$');
   static final _parenOption = RegExp(r'^#*\s*[（(]([A-H])[）)]\s*(.*)$');
-  static final _answerLine = RegExp(r'^#*\s*(?:【?参考答案】?|【?答案】?|答案)\s*[：:．.]?\s*(.*)$');
-  static final _explanationLine = RegExp(r'^#*\s*(?:【?解析】?|【?答案要点】|【?解析要点】|解析)\s*[：:]?\s*(.*)$');
+  static final _answerLine = RegExp(
+      r'^#*\s*(?:【?\s*(?:正确|参考)?\s*答案\s*】?|答)\s*[：:．.、]?\s*(.*)$');
+  static final _explanationLine = RegExp(
+      r'^#*\s*(?:【?\s*(?:试题\s*)?解析\s*】?|答案解析|【?\s*答案要点\s*】?|【?解析要点】?|解析)\s*[：:]?\s*(.*)$');
+  /// 行内选项标记，用于拆分 "A. 甲 B. 乙 C. 丙 D. 丁"
+  static final _inlineOptionMark =
+      RegExp(r'(?:^|[\s（(])([A-H])\s*[.．、)）:：]\s*');
+  /// 行内答案标记，用于拆分 "答案：A。解析：..."
+  static final _inlineAnswerMark = RegExp(
+      r'(?:【?\s*(?:正确|参考)?\s*答案\s*】?\s*[：:．.]?\s*)([A-H]{1,8}|正确|错误|对|错|√|×)');
 
   /// 按套卷标题切分，兼容多套卷合订文档。
   static List<VolumeSlice> splitByVolume(List<SourceLine> lines) {
@@ -102,12 +113,12 @@ class QuestionSplitter {
       final qm = _questionHeader.firstMatch(text);
       if (qm != null) {
         final n = int.parse(qm.group(1)!);
-        if (n >= 1 && n <= 50) {
+        if (n >= 1 && n <= 200) {
           flush();
           var effectiveNo = n;
           if (usedNumbers.contains(n)) {
             // 处理 OCR/排版错标：顺延到下一个未用题号并标记待校对
-            for (var cand = 1; cand <= 50; cand++) {
+            for (var cand = 1; cand <= 200; cand++) {
               if (!usedNumbers.contains(cand)) {
                 effectiveNo = cand;
                 break;
@@ -128,14 +139,21 @@ class QuestionSplitter {
             if (rest.startsWith('参考答案') ||
                 rest.startsWith('【答案要点】') ||
                 rest.startsWith('答案')) {
-              // 分析题常见写法："34. 参考答案 (1)..."
+              // 分析题常见写法："34. 参考答案 (1)..."，作为背诵要点归入解析
               cur!.phase = _Phase.explanation;
-              cur!.answerBuf.writeln(rest);
+              cur!.explanationBuf.writeln(rest);
             } else if (_explanationLine.hasMatch(rest)) {
               cur!.phase = _Phase.explanation;
               cur!.explanationBuf.writeln(rest);
             } else {
-              cur!.stemBuf.writeln(rest);
+              final prefix = _splitInlineOptions(rest, cur!);
+              if (prefix != null) {
+                if (prefix.isNotEmpty) cur!.stemBuf.writeln(prefix);
+                _captureInlineAnswer(rest, cur!);
+              } else {
+                cur!.stemBuf.writeln(rest);
+                _captureInlineAnswer(rest, cur!);
+              }
             }
           }
           continue;
@@ -144,19 +162,47 @@ class QuestionSplitter {
 
       if (cur == null) continue;
 
+      // 行内多选项："A. 甲 B. 乙 C. 丙 D. 丁"
+      final inlinePrefix =
+          (cur!.phase == _Phase.stem || cur!.phase == _Phase.options)
+              ? _splitInlineOptions(text, cur!)
+              : null;
+      if (inlinePrefix != null) {
+        if (inlinePrefix.isNotEmpty) cur!.stemBuf.writeln(inlinePrefix);
+        _captureInlineAnswer(text, cur!);
+        continue;
+      }
+
       final om = _optionLine.firstMatch(text) ?? _parenOption.firstMatch(text);
       if (om != null) {
         final key = om.group(1)!;
-        cur!.options[key] = (cur!.options[key] ?? '') + ' ' + (om.group(2) ?? '').trim();
+        final val = (om.group(2) ?? '').trim();
+        cur!.options[key] = (cur!.options[key] ?? '') + ' ' + val;
         cur!.phase = _Phase.options;
+        _captureInlineAnswer(val, cur!);
         continue;
+      }
+
+      // "A 甲" 空格分隔选项，仅在题干/选项阶段且尚未积累过多选项时启用
+      if (cur!.phase == _Phase.stem || cur!.phase == _Phase.options) {
+        final som = _spaceOption.firstMatch(text);
+        if (som != null && cur!.options.length < 8) {
+          final val = som.group(2)!.trim();
+          cur!.options[som.group(1)!] =
+              (cur!.options[som.group(1)!] ?? '') + ' ' + val;
+          cur!.phase = _Phase.options;
+          _captureInlineAnswer(val, cur!);
+          continue;
+        }
       }
 
       if (_answerLine.hasMatch(text) && !_explanationLine.hasMatch(text)) {
         final rest = _answerLine.firstMatch(text)!.group(1)!.trim();
-        cur!.answerBuf.writeln(rest);
-        cur!.phase = _Phase.answer;
-        continue;
+        if (!rest.startsWith('速查') && !rest.startsWith('表')) {
+          cur!.answerBuf.writeln(rest);
+          cur!.phase = _Phase.answer;
+          continue;
+        }
       }
 
       if (_explanationLine.hasMatch(text)) {
@@ -165,6 +211,8 @@ class QuestionSplitter {
         cur!.phase = _Phase.explanation;
         continue;
       }
+
+      _captureInlineAnswer(text, cur!);
 
       // 普通正文行按当前阶段追加
       switch (cur!.phase) {
@@ -260,11 +308,47 @@ class QuestionSplitter {
     );
   }
 
+  /// 拆分同一行内的多个选项，成功时返回题干前缀；不足 2 个选项返回 null。
+  static String? _splitInlineOptions(String text, _QuestionBuilder cur) {
+    final marks = _inlineOptionMark.allMatches(text).toList();
+    if (marks.length < 2) return null;
+    final keys = marks.map((m) => m.group(1)!).toList();
+    if (keys.toSet().length < 2) return null;
+    // 防止把解析正文中的 "A. ... B. ..." 误当选项
+    if (cur.phase == _Phase.answer || cur.phase == _Phase.explanation) return null;
+    final prefix = text.substring(0, marks.first.start).trim();
+    for (var j = 0; j < marks.length; j++) {
+      final start = marks[j].end;
+      final end = j + 1 < marks.length ? marks[j + 1].start : text.length;
+      final val = text.substring(start, end).trim();
+      final key = keys[j];
+      cur.options[key] = (cur.options[key] ?? '') + ' ' + val;
+    }
+    cur.phase = _Phase.options;
+    return prefix;
+  }
+
+  /// 捕获行内答案标记（如 "A. 甲 B. 乙 答案：A"）。
+  static void _captureInlineAnswer(String text, _QuestionBuilder cur) {
+    if (cur.phase == _Phase.explanation) return;
+    final m = _inlineAnswerMark.firstMatch(text);
+    if (m == null) return;
+    cur.answerBuf.writeln(m.group(1));
+    cur.phase = _Phase.answer;
+  }
+
   static String _extractAnswer(String raw) {
     final s = raw.replaceAll(RegExp(r'\s+'), '');
-    // 排除"答案解析"这类词头
-    final m = RegExp(r'([A-D]{1,4}|正确|错误|对|错|√|×)').firstMatch(s);
-    if (m == null) return '';
+    final m = RegExp(r'([A-H]{1,8}|正确|错误|对|错|√|×)').firstMatch(s);
+    if (m == null) {
+      // 填空/简答题的文字答案：保留首行，避免丢失
+      final firstLine = s.split(RegExp(r'[。；;]')).first.trim();
+      return firstLine.isNotEmpty && firstLine.length <= 120 &&
+              !firstLine.contains('解析') &&
+              !firstLine.contains('见答案')
+          ? firstLine
+          : '';
+    }
     final v = m.group(1)!;
     if (v == '√' || v == '正确' || v == '对') return '正确';
     if (v == '×' || v == '错误' || v == '错') return '错误';
@@ -294,15 +378,16 @@ class QuestionSplitter {
   ) {
     if (answer == '正确' || answer == '错误') return QuestionType.judge;
     if (options.isEmpty) {
-      if (stem.contains('____') || stem.contains('（  ）') || stem.contains('___')) {
+      if (RegExp(r'_{2,}|（\s+）|\(\s+\)|【\s+】').hasMatch(stem)) {
         return QuestionType.blank;
       }
+      if (answer.isNotEmpty && answer.length > 15) return QuestionType.essay;
       if (explanation.length > 40 || RegExp(r'^\s*[（(]1[）)]').hasMatch(explanation)) {
         return QuestionType.essay;
       }
       return QuestionType.unknown;
     }
-    if (RegExp(r'^[A-D]{2,4}$').hasMatch(answer)) return QuestionType.multiple;
+    if (RegExp(r'^[A-H]{2,8}$').hasMatch(answer)) return QuestionType.multiple;
     return QuestionType.single;
   }
 }

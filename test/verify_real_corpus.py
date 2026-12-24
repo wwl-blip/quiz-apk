@@ -10,15 +10,15 @@ import sys
 SRC = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 CN = '一二三四五六七八'
 
-ANSWER_CELL = re.compile(r'^[A-D]{1,4}$')
-NUM_CELL = re.compile(r'^\d{1,2}$')
+ANSWER_CELL = re.compile(r'^[A-H]{1,8}$')
+NUM_CELL = re.compile(r'^\d{1,3}$')
 VOLUME_HEADER = re.compile(r'(套卷|模拟试题|终极预测|冲刺卷|试卷)\s*[（(]\s*([一二三四五六七八九十\d]+)\s*[）)]')
-QUESTION_HEADER = re.compile(r'^#*\s*(\d{1,2})\s*[.．、]\s*(.*)$')
+QUESTION_HEADER = re.compile(r'^#*\s*(?:第\s*)?(\d{1,3})\s*(?:题\s*[.．、)）:：]?|[.．、)）:：])\s*(.*)$')
 OPTION_LINE = re.compile(r'^#*\s*([A-H])\s*[.．、)）]\s*(.*)$')
 PAREN_OPTION = re.compile(r'^#*\s*[（(]([A-H])[）)]\s*(.*)$')
 ANSWER_LINE = re.compile(r'^#*\s*(?:【?参考答案】?|【?答案】?|答案)\s*[：:．.]?\s*(.*)$')
 EXPL_LINE = re.compile(r'^#*\s*(?:【?解析】?|【?答案要点】|【?解析要点】|解析)\s*[：:]?\s*(.*)$')
-INLINE_ANS = re.compile(r'(?<!\d)(\d{1,2})[.．、]\s*([A-D]{1,4})(?![A-Za-z])')
+INLINE_ANS = re.compile(r'(?<!\d)(\d{1,3})[.．、)）:：]\s*([A-H]{1,8})(?![A-Za-z])')
 
 
 def clean(s):
@@ -33,7 +33,7 @@ def is_noise(s):
     if re.match(r'^\d{1,4}$', s) or re.match(r'^第\s*\d+\s*页', s):
         return True
     if len(s) < 60 and '套卷' in s and ('考研政治' in s or '答案及解析' in s) \
-            and not re.match(r'^\d+\s*[.．、]', s):
+            and not re.match(r'^\d+\s*[.．、)）]', s):
         return True
     return False
 
@@ -111,18 +111,18 @@ def pairs_from_line(line):
     parts = cells(line) if '|' in line else [x for x in re.split(r'[\s,，]+', line) if x]
     i = 0
     while i + 1 < len(parts):
-        lead = re.fullmatch(r'[（(]?(\d{1,2})[）).．、]?', parts[i])
+        lead = re.fullmatch(r'[（(]?(\d{1,3})[）).．、]?', parts[i])
         if lead:
             n = int(lead.group(1))
             ans = re.sub(r'^[.．、:：]', '', parts[i + 1])
-            if 1 <= n <= 50 and ANSWER_CELL.fullmatch(ans):
+            if 1 <= n <= 200 and ANSWER_CELL.fullmatch(ans):
                 out[n] = ans
                 i += 2
                 continue
         i += 1
     for m in INLINE_ANS.finditer(line):
         n = int(m.group(1))
-        if 1 <= n <= 50:
+        if 1 <= n <= 200:
             out[n] = m.group(2)
     return out
 
@@ -132,15 +132,15 @@ def table_zone_range(lines):
     for i in range(min(40, len(lines))):
         t = lines[i][0]
         if re.search(r'(答案速查|参考答案速查|选择题答案|参考答案)', t) \
-                and not re.match(r'^#*\s*\d+\s*[.．、]', t):
+                and not re.match(r'^#*\s*\d+\s*[.．、)）]', t):
             start = i
             break
     end = start
     for i in range(start, min(start + 80, len(lines))):
         t = lines[i][0]
         if i > start:
-            if re.match(r'^#*\s*\d{1,2}\s*[.．、]\s*[^|]', t) \
-                    and not re.fullmatch(r'#*\s*\d{1,2}[.．、][A-D]{1,4}(\s+#*\d{1,2}[.．、][A-D]{1,4})*', t):
+            if re.match(r'^#*\s*\d{1,3}\s*[.．、)）]\s*[^|]', t) \
+                    and not re.fullmatch(r'#*\s*\d{1,3}[.．、][A-H]{1,8}(\s+#*\d{1,3}[.．、][A-H]{1,8})*', t):
                 break
         end = i + 1
     return start, end
@@ -161,12 +161,12 @@ def extract_answers(lines):
                 vals = row_answers(zone[k][0])
                 if vals:
                     for n, a in zip(nums, vals):
-                        if 1 <= n <= 50:
+                        if 1 <= n <= 200:
                             ans[n] = a
                     break
     for item in zone:
         t = item[0]
-        if '答案' in t and '|' not in t and not re.search(r'\d+\s*[.．、]\s*[A-D]', t):
+        if '答案' in t and '|' not in t and not re.search(r'\d+\s*[.．、)）:：]\s*[A-H]', t):
             continue
         ans.update(pairs_from_line(t))
     return ans
@@ -177,7 +177,7 @@ def extract_answers_row_style(lines):
     ans = {}
     for item in lines[:120]:
         t = item[0]
-        if '|' in t and re.search(r'\|\s*\d{1,2}\s*\|', t):
+        if '|' in t and re.search(r'\|\s*\d{1,3}\s*\|', t):
             ans.update(pairs_from_line(t))
     return ans
 

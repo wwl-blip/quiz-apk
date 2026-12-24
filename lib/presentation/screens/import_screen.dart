@@ -24,6 +24,7 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
       allowMultiple: true,
       type: FileType.custom,
       allowedExtensions: supportedExtensions,
+      withData: true,
     );
     if (res == null || res.files.isEmpty) return;
 
@@ -37,24 +38,34 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
     final service = await ref.read(importServiceProvider.future);
     final summaries = <String>[];
     final warnings = <String>[];
+    final errors = <String>[];
     try {
       for (final f in res.files) {
-        if (f.path == null) continue;
-        final report = await service.importFile(
-          f.path!,
-          f.name,
-          onProgress: (p) => setState(() => _progress = p),
-        );
-        summaries.add('${f.name}：${report.toString()}，耗时 ${(report.elapsedMs / 1000).toStringAsFixed(1)}s');
-        warnings.addAll(report.warnings);
+        try {
+          final report = await service.importFile(
+            f.path,
+            f.name,
+            sourceBytes: f.bytes,
+            onProgress: (p) => setState(() => _progress = p),
+          );
+          summaries.add('${f.name}：${report.toString()}，耗时 ${(report.elapsedMs / 1000).toStringAsFixed(1)}s');
+          warnings.addAll(report.warnings);
+          if (report.totalQuestions == 0) {
+            warnings.add('抽取诊断（${f.name}）：${report.textLines} 行 / ${report.textChars} 字符'
+                '${report.sampleLines.isEmpty ? '' : '；首行样本：${report.sampleLines.first}'}');
+          }
+        } catch (e) {
+          errors.add('${f.name}：$e');
+        }
       }
       ref.invalidate(documentsProvider);
       setState(() {
-        _resultText = summaries.join('\n');
+        _resultText = summaries.isEmpty ? null : summaries.join('\n');
         _warnings = warnings;
+        _error = errors.isEmpty
+            ? (summaries.isEmpty ? '未成功导入任何文件，请查看下方错误提示' : null)
+            : errors.join('\n');
       });
-    } catch (e) {
-      setState(() => _error = '导入失败：$e');
     } finally {
       setState(() {
         _busy = false;
@@ -83,9 +94,11 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
                       const SizedBox(height: 8),
                       const Text('• 文本型 PDF 与扫描件 PDF（端侧 OCR）\n'
                           '• Word .docx（含 OMML 数学公式）\n'
-                          '• HTML / .htm（保留 LaTeX 公式）'),
+                          '• HTML / .htm（保留 LaTeX 公式，兼容 GBK）\n'
+                          '• 纯文本 .txt / Markdown .md（自动识别 UTF-8 / GBK）'),
                       const SizedBox(height: 8),
-                      Text('不支持 .doc 旧格式与加密 PDF；文件仅保存在本机，不上传网络。',
+                      Text('不支持 .doc 旧格式与加密 PDF；文件仅保存在本机，不上传网络。'
+                          '若从微信/网盘打开后提示无法读取，请改用系统「文件管理」选择，或先保存到本地再导入。',
                           style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
                     ],
                   ),

@@ -14,6 +14,10 @@ class ParseReport {
   final bool ocrUsed;
   final List<String> warnings;
   final int elapsedMs;
+  /// 诊断信息：抽取出的有效文本行数、字符数、前若干行样本
+  final int textLines;
+  final int textChars;
+  final List<String> sampleLines;
 
   const ParseReport({
     required this.documentId,
@@ -26,6 +30,9 @@ class ParseReport {
     required this.ocrUsed,
     required this.warnings,
     required this.elapsedMs,
+    this.textLines = 0,
+    this.textChars = 0,
+    this.sampleLines = const [],
   });
 
   String toJson() => jsonEncode({
@@ -39,6 +46,9 @@ class ParseReport {
         'ocrUsed': ocrUsed,
         'warnings': warnings,
         'elapsedMs': elapsedMs,
+        'textLines': textLines,
+        'textChars': textChars,
+        'sampleLines': sampleLines,
       });
 
   factory ParseReport.fromJson(String s) {
@@ -54,6 +64,9 @@ class ParseReport {
       ocrUsed: m['ocrUsed'] as bool? ?? false,
       warnings: (m['warnings'] as List?)?.cast<String>() ?? [],
       elapsedMs: (m['elapsedMs'] as num?)?.toInt() ?? 0,
+      textLines: (m['textLines'] as num?)?.toInt() ?? 0,
+      textChars: (m['textChars'] as num?)?.toInt() ?? 0,
+      sampleLines: (m['sampleLines'] as List?)?.cast<String>() ?? [],
     );
   }
 
