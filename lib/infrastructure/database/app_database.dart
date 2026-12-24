@@ -19,7 +19,12 @@ class AppDatabase {
   /// 供集成测试注入临时路径。
   static Future<AppDatabase> forPath(String dbPath) => openAt(dbPath);
 
-  Future<Database> open() => openAt(path);
+  Future<Database> open() async {
+    if (_db != null) return _db!;
+    final inst = await openAt(path);
+    _db = await inst.database;
+    return _db!;
+  }
 
   static Future<AppDatabase> openAt(String dbPath) async {
     final db = await openDatabase(

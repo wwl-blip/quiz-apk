@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/theme.dart';
 import '../../domain/entities/question.dart';
 import '../app.dart';
 import '../providers.dart';
@@ -113,11 +114,15 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
     final onlyReview = ref.watch(onlyNeedsAttentionProvider);
     final qsAsync = ref.watch(questionsProvider(widget.documentId));
     final docs = ref.watch(documentsProvider).value;
-    final docName = docs?.firstWhere(
-          (d) => d.id == widget.documentId,
-          orElse: () => null,
-        )?.fileName ??
-        '题库';
+    var docName = '题库';
+    if (docs != null) {
+      for (final d in docs) {
+        if (d.id == widget.documentId) {
+          docName = d.fileName;
+          break;
+        }
+      }
+    }
 
     return Scaffold(
       appBar: AppBar(

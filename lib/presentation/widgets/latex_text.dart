@@ -62,7 +62,7 @@ class LatexText extends StatelessWidget {
     return RichText(
       text: TextSpan(style: baseStyle, children: spans),
       maxLines: maxLines,
-      overflow: maxLines == null ? null : TextOverflow.ellipsis,
+      overflow: maxLines == null ? TextOverflow.clip : TextOverflow.ellipsis,
     );
   }
 }

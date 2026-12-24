@@ -25,7 +25,9 @@ class PdfExtractor implements TextExtractor {
     final extractor = PdfTextExtractor(pdf);
     try {
       for (var i = 0; i < pdf.pages.count; i++) {
-        if (countMeaningfulChars(extractor.extractText(pageIndex: i)) < minCharsPerPage) {
+        if (countMeaningfulChars(
+                extractor.extractText(startPageIndex: i, endPageIndex: i)) <
+            minCharsPerPage) {
           return true;
         }
       }
@@ -46,7 +48,8 @@ class PdfExtractor implements TextExtractor {
 
     try {
       for (var i = 0; i < pdf.pages.count; i++) {
-        final text = TextUtils.normalize(extractor.extractText(pageIndex: i));
+        final text = TextUtils.normalize(
+            extractor.extractText(startPageIndex: i, endPageIndex: i));
         pages.add(text);
         if (countMeaningfulChars(text) < minCharsPerPage) {
           scannedPages.add(i + 1);
