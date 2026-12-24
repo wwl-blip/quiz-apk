@@ -118,7 +118,7 @@ class QuestionSplitter {
           var effectiveNo = n;
           if (usedNumbers.contains(n)) {
             // 处理 OCR/排版错标：顺延到下一个未用题号并标记待校对
-            for (var cand = 1; cand <= 200; cand++) {
+            for (var cand = n + 1; cand <= 200; cand++) {
               if (!usedNumbers.contains(cand)) {
                 effectiveNo = cand;
                 break;
@@ -382,7 +382,14 @@ class QuestionSplitter {
         return QuestionType.blank;
       }
       if (answer.isNotEmpty && answer.length > 15) return QuestionType.essay;
-      if (explanation.length > 40 || RegExp(r'^\s*[（(]1[）)]').hasMatch(explanation)) {
+      // 分析题常见写法 "34. 参考答案 (1)..."，先剥离答案/要点前缀再判定
+      final expBody = explanation.replaceFirst(
+        RegExp(r'^\s*【?\s*(?:参考)?\s*答案(?:要点)?\s*】?\s*[：:]?\s*'),
+        '',
+      );
+      if (expBody.length > 40 ||
+          RegExp(r'^\s*[（(]1[）)]').hasMatch(expBody) ||
+          (stem.isEmpty && expBody.length > 10)) {
         return QuestionType.essay;
       }
       return QuestionType.unknown;
