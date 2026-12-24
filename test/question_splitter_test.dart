@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quiz_app/domain/entities/document.dart';
 import 'package:quiz_app/domain/entities/question.dart';
 import 'package:quiz_app/infrastructure/parsers/canonical_document.dart';
 import 'package:quiz_app/infrastructure/parsers/question_splitter.dart';
