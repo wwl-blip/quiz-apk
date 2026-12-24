@@ -67,9 +67,37 @@ jobs:
             sed -i -E 's/compileSdk[[:space:]]*=[[:space:]]*[0-9]+/compileSdk = 36/' android/app/build.gradle
           fi
 
-          # 2) 所有插件模块也提到 36，避免 AAR 元数据校验失败（file_picker 等还写着 34）
-          find "$HOME/.pub-cache" \( -name 'build.gradle' -o -name 'build.gradle.kts' \) -path '*/android/*' -print0 \
-            | xargs -0 -r sed -i -E 's/compileSdkVersion[[:space:]]+[0-9]+/compileSdkVersion 36/; s/compileSdk[[:space:]]*=[[:space:]]*[0-9]+/compileSdk = 36/'
+          # 2) 所有 Android 子模块（含插件）统一提到 compileSdk 36
+          #    file_picker 等老插件写死 34，会撞上 flutter_plugin_android_lifecycle 要求 >=36
+          if [ -f android/build.gradle.kts ]; then
+            cat >> android/build.gradle.kts <<'EOF'
+
+          subprojects {
+              afterEvaluate {
+                  val ext = extensions.findByName("android") ?: return@afterEvaluate
+                  try {
+                      ext.javaClass.getMethod("setCompileSdkVersion", Int::class.javaPrimitiveType).invoke(ext, 36)
+                  } catch (ignored: Exception) {
+                      try {
+                          ext.javaClass.getMethod("setCompileSdk", Int::class.javaPrimitiveType).invoke(ext, 36)
+                      } catch (ignored2: Exception) { }
+                  }
+              }
+          }
+          EOF
+          else
+            cat >> android/build.gradle <<'EOF'
+
+          subprojects { subproject ->
+              afterEvaluate { project ->
+                  def ext = project.extensions.findByName("android")
+                  if (ext != null) {
+                      try { ext.compileSdkVersion 36 } catch (ignored) { }
+                  }
+              }
+          }
+          EOF
+          fi
 
           # 3) 关闭 release 的 R8 压缩，规避 mlkit 可选语言模块的 missing class 报错
           if [ -f android/app/build.gradle.kts ]; then
