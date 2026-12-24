@@ -18,7 +18,11 @@ class OmmlToLatex {
       case 'oMath':
         return children.map(_node).join();
       case 'r':
-        return node.findElements('t').map((e) => e.text).join();
+        // 带 m: 命名空间的 <m:t> 无法被 findElements('t') 命中，按 localName 匹配
+        return node.childElements
+            .where((e) => e.name.local == 't')
+            .map((e) => e.text)
+            .join();
       case 't':
         return node.text;
       case 'f': // 分式

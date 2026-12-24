@@ -10,14 +10,21 @@ class PlainTextExtractor implements TextExtractor {
   @override
   Future<CanonicalDocument> extract(String filePath, String fileName) async {
     final bytes = await File(filePath).readAsBytes();
+    final warnings = <String>[];
     String raw;
     try {
       raw = utf8.decode(bytes, allowMalformed: false);
     } catch (_) {
-      try {
-        raw = gbk.decode(bytes);
-      } catch (_) {
+      final gbk = Encoding.getByName('gbk');
+      if (gbk != null) {
+        try {
+          raw = gbk.decode(bytes);
+        } catch (_) {
+          raw = utf8.decode(bytes, allowMalformed: true);
+        }
+      } else {
         raw = utf8.decode(bytes, allowMalformed: true);
+        warnings.add('文件可能为非 UTF-8 编码（如 GBK/GB2312），当前按 UTF-8 容错解码；若出现乱码请先另存为 UTF-8 再导入');
       }
     }
     if (raw.startsWith('\uFEFF')) raw = raw.substring(1);
@@ -30,14 +37,15 @@ class PlainTextExtractor implements TextExtractor {
       if (sec != null) section = sec;
       lines.add(SourceLine(clean, 1, section));
     }
+    if (TextUtils.hasFormula(raw)) {
+      warnings.add('检测到 LaTeX 公式（\$...\$ / \$\$...\$\$），已保留并渲染');
+    }
     return CanonicalDocument(
       fileName: fileName,
       format: SourceFormat.text,
       lines: lines,
       pageCount: 1,
-      warnings: TextUtils.hasFormula(raw)
-          ? ['检测到 LaTeX 公式（\$...\$ / \$\$...\$\$），已保留并渲染']
-          : const [],
+      warnings: warnings,
     );
   }
 }

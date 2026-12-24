@@ -18,14 +18,21 @@ class HtmlExtractor implements TextExtractor {
   @override
   Future<CanonicalDocument> extract(String filePath, String fileName) async {
     final bytes = await File(filePath).readAsBytes();
+    final warnings = <String>[];
     String raw;
     try {
       raw = utf8.decode(bytes, allowMalformed: false);
     } catch (_) {
-      try {
-        raw = gbk.decode(bytes);
-      } catch (_) {
+      final gbk = Encoding.getByName('gbk');
+      if (gbk != null) {
+        try {
+          raw = gbk.decode(bytes);
+        } catch (_) {
+          raw = utf8.decode(bytes, allowMalformed: true);
+        }
+      } else {
         raw = utf8.decode(bytes, allowMalformed: true);
+        warnings.add('文件可能为非 UTF-8 编码（如 GBK/GB2312），当前按 UTF-8 容错解码；若出现乱码请先另存为 UTF-8 再导入');
       }
     }
     if (raw.startsWith('\uFEFF')) raw = raw.substring(1);
@@ -34,7 +41,6 @@ class HtmlExtractor implements TextExtractor {
     final lines = <SourceLine>[];
     var section = '';
     var page = 1;
-    final warnings = <String>[];
 
     if (body != null) {
       void walk(dom.Node node) {
