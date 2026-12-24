@@ -46,6 +46,13 @@ jobs:
             grep -n -E 'minSdk' android/app/build.gradle || true
           fi
 
+      - name: Patch Gradle properties (JVM target check)
+        run: |
+          # pdf_render 等老插件 Kotlin jvmTarget=1.8，与 AGP 8 的 Java 11 不一致，
+          # 把该校验降级为 warning，避免 assembleRelease 直接失败
+          printf "\nkotlin.jvm.target.validation.mode=warning\n" >> android/gradle.properties
+          tail -6 android/gradle.properties
+
       - name: Flutter pub get
         run: flutter pub get
 
