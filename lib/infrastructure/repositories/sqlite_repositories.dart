@@ -51,6 +51,7 @@ class SqliteDocumentRepository implements DocumentRepository {
     await (await _d).update(
       'documents',
       {
+        'format': report.format.name,
         'status': status.name,
         'question_count': report.totalQuestions,
         'needs_review_count': report.needsReviewCount,

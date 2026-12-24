@@ -42,11 +42,20 @@ class HtmlExtractor implements TextExtractor {
     var section = '';
     var page = 1;
 
+    void emit(String raw) {
+      for (final part in TextUtils.normalize(raw).split('\n')) {
+        final clean = TextUtils.cleanLine(part);
+        if (clean.isEmpty || TextUtils.isPageNoise(clean)) continue;
+        final sec = TextUtils.sectionTitle(clean);
+        if (sec != null) section = sec;
+        lines.add(SourceLine(clean, page, section));
+      }
+    }
+
     if (body != null) {
       void walk(dom.Node node) {
         if (node is dom.Text) {
-          final t = TextUtils.cleanLine(node.text);
-          if (t.isNotEmpty) lines.add(SourceLine(t, page, section));
+          emit(node.text);
           return;
         }
         if (node is! dom.Element) return;
@@ -56,16 +65,9 @@ class HtmlExtractor implements TextExtractor {
           lines.add(SourceLine('【图片，请对照原文档】', page, section));
           return;
         }
-        if (tag == 'br') {
-          lines.add(const SourceLine('', 0, ''));
-          return;
-        }
+        if (tag == 'br') return;
         if (RegExp(r'^h[1-6]$').hasMatch(tag)) {
-          final title = TextUtils.cleanLine(node.text);
-          if (title.isNotEmpty) {
-            section = title;
-            lines.add(SourceLine(title, page, section));
-          }
+          emit(node.text);
           return;
         }
         if (tag == 'tr') {
@@ -79,13 +81,8 @@ class HtmlExtractor implements TextExtractor {
           return;
         }
         if (_blockTags.contains(tag)) {
-          final text = _inlineText(node);
-          final clean = TextUtils.cleanLine(text);
-          if (clean.isNotEmpty && !TextUtils.isPageNoise(clean)) {
-            final sec = TextUtils.sectionTitle(clean);
-            if (sec != null) section = sec;
-            lines.add(SourceLine(clean, page, section));
-          }
+          // <br> 与嵌套块级标签在 _inlineText 中转为换行，按行 emit，避免整块压成一行
+          emit(_inlineText(node));
           return;
         }
         for (final child in node.nodes) {
@@ -119,11 +116,17 @@ class HtmlExtractor implements TextExtractor {
       } else if (node is dom.Element) {
         final tag = node.localName?.toLowerCase() ?? '';
         if (tag == 'br') {
-          buf.write(' ');
+          buf.write('\n');
         } else if (tag == 'img') {
-          buf.write('【图片，请对照原文档】');
+          buf.write('\n【图片，请对照原文档】\n');
         } else if (_skipTags.contains(tag)) {
           return;
+        } else if (_blockTags.contains(tag)) {
+          buf.write('\n');
+          for (final c in node.nodes) {
+            walk(c);
+          }
+          buf.write('\n');
         } else {
           for (final c in node.nodes) {
             walk(c);

@@ -33,6 +33,9 @@ class QuestionSplitter {
   /// 行内答案标记，用于拆分 "答案：A。解析：..."
   static final _inlineAnswerMark = RegExp(
       r'(?:【?\s*(?:正确|参考)?\s*答案\s*】?\s*[：:．.]?\s*)([A-H]{1,8}|正确|错误|对|错|√|×)');
+  /// 超长行兜底：识别内嵌题号（行首/空白/句读之后），防止 HTML <br> 丢失导致整卷压成一行
+  static final _longLineQuestionMark = RegExp(
+      r'(?:^|[\s。；;：:])((?:第\s*)?(\d{1,3})\s*(?:题\s*[.．、)）:：]?|[.．、)）:：])\s*)');
 
   /// 按套卷标题切分，兼容多套卷合订文档。
   static List<VolumeSlice> splitByVolume(List<SourceLine> lines) {
@@ -72,10 +75,50 @@ class QuestionSplitter {
     bool ocrUsed = false,
   }) {
     final result = <Question>[];
-    for (final slice in splitByVolume(doc.lines)) {
+    final lines = _expandLongLines(doc.lines);
+    for (final slice in splitByVolume(lines)) {
       result.addAll(_parseSlice(slice, docId: docId, ocrUsed: ocrUsed));
     }
     return result;
+  }
+
+  /// 兜底切分：若某行超过 300 字符且行内嵌多个不同题号，则按题号起点拆成多行。
+  /// 正常排版（每行一题或独立速查表）不受影响。
+  static List<SourceLine> _expandLongLines(List<SourceLine> lines) {
+    const maxLineLen = 300;
+    final out = <SourceLine>[];
+    for (final l in lines) {
+      if (l.text.length <= maxLineLen) {
+        out.add(l);
+        continue;
+      }
+      final matches = _longLineQuestionMark.allMatches(l.text).toList();
+      final nums = matches
+          .map((m) => int.tryParse(m.group(2)!) ?? 0)
+          .where((n) => n >= 1 && n <= 200)
+          .toSet();
+      if (nums.length < 2) {
+        out.add(l);
+        continue;
+      }
+      final cuts = <int>[0];
+      for (final m in matches) {
+        final g1 = m.group(1)!;
+        final pos = m.start + m.group(0)!.indexOf(g1);
+        if (pos > cuts.last) cuts.add(pos);
+      }
+      if (cuts.length < 2) {
+        out.add(l);
+        continue;
+      }
+      for (var i = 0; i < cuts.length; i++) {
+        final start = cuts[i];
+        final end = i + 1 < cuts.length ? cuts[i + 1] : l.text.length;
+        final chunk = l.text.substring(start, end).trim();
+        if (chunk.isNotEmpty) out.add(SourceLine(chunk, l.page, l.section));
+      }
+    }
+    return out;
   }
 
   static List<Question> _parseSlice(

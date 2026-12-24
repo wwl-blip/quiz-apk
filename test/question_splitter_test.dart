@@ -138,4 +138,17 @@ void main() {
     expect(qs.first.answer, 'A');
     expect(qs.first.reviewStatus, ReviewStatus.ready);
   });
+
+  test('超长单行内嵌多个题号时自动拆行', () {
+    final long = '2027考研政治冲刺背诵手册 ' +
+        List.generate(
+          20,
+          (i) =>
+              '${i + 1}. 第${i + 1}题 内容 ${'X' * 20}',
+        ).join(' ');
+    final qs = QuestionSplitter.split(docOf([long]), docId: 'd7');
+    expect(qs.length, 20);
+    expect(qs.first.qNo, 1);
+    expect(qs.last.qNo, 20);
+  });
 }
