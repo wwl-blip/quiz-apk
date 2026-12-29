@@ -151,4 +151,27 @@ void main() {
     expect(qs.first.qNo, 1);
     expect(qs.last.qNo, 20);
   });
+
+  test('长解析中的小数与零散数字不被误拆为新题', () {
+    final longExp = '解析：关于旋光性与变旋性的说明，比旋值从低于30℃的乙醇中结晶可获得 a 型，熔点146℃。'
+        '在不同条件下比旋达到恒定值 +18.7°,称之为β -型，熔点148～155℃。'
+        List.filled(6, '任何不对称碳原子均可能产生手性，详见教材相关章节。').join();
+    final qs = QuestionSplitter.split(
+      docOf(['1. 第一题', '正确答案：B', longExp]),
+      docId: 'd8',
+    );
+    expect(qs.length, 1);
+    expect(qs.first.answer, 'B');
+    expect(qs.first.explanation, contains('18.7'));
+  });
+
+  test('4 位题号与含英文缩写的文字答案', () {
+    final qs = QuestionSplitter.split(
+      docOf(['1001. 名词解释 DNA', '正确答案：DNA 是遗传物质']),
+      docId: 'd9',
+    );
+    expect(qs.length, 1);
+    expect(qs.first.qNo, 1001);
+    expect(qs.first.answer, contains('DNA'));
+  });
 }

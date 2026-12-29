@@ -36,6 +36,9 @@ class HtmlExtractor implements TextExtractor {
       }
     }
     if (raw.startsWith('\uFEFF')) raw = raw.substring(1);
+    // 交互题库网页：题目常内嵌在 <script> JSON 或卡片 DOM 中，优先走结构化通道
+    final structured = _tryExtractStructuredBank(raw, fileName, warnings);
+    if (structured != null) return structured;
     final document = parse(raw);
     final body = document.body ?? document.documentElement;
     final lines = <SourceLine>[];
@@ -139,5 +142,198 @@ class HtmlExtractor implements TextExtractor {
       walk(c);
     }
     return buf.toString();
+  }
+
+  /// 交互题库网页的结构化通道：
+  /// ① <script> 中的 `const DATA = [{stem, opts, ans, ana}, ...]` 内嵌题库；
+  /// ② 卡片式 DOM（details.qcard / .stem / .opt / .ans-line / .ana-text）。
+  /// 命中后统一转为规范行，复用下游切题引擎与人工校对流程。
+  static CanonicalDocument? _tryExtractStructuredBank(
+    String raw,
+    String fileName,
+    List<String> warnings,
+  ) {
+    final jsonLines = _extractJsonBank(raw, warnings);
+    if (jsonLines != null) {
+      return CanonicalDocument(
+        fileName: fileName,
+        format: SourceFormat.html,
+        lines: jsonLines,
+        pageCount: 1,
+        warnings: warnings,
+      );
+    }
+    final cardLines = _extractCardBank(raw, warnings);
+    if (cardLines != null) {
+      return CanonicalDocument(
+        fileName: fileName,
+        format: SourceFormat.html,
+        lines: cardLines,
+        pageCount: 1,
+        warnings: warnings,
+      );
+    }
+    return null;
+  }
+
+  static String _asText(Object? v) =>
+      v == null ? '' : TextUtils.cleanLine(v.toString());
+
+  static int? _matchJsonArrayEnd(String raw, int start) {
+    var depth = 0;
+    var inStr = false;
+    var esc = false;
+    for (var i = start; i < raw.length; i++) {
+      final c = raw.codeUnitAt(i);
+      if (inStr) {
+        if (esc) {
+          esc = false;
+        } else if (c == 92) {
+          esc = true;
+        } else if (c == 34) {
+          inStr = false;
+        }
+      } else if (c == 34) {
+        inStr = true;
+      } else if (c == 91) {
+        depth++;
+      } else if (c == 93) {
+        depth--;
+        if (depth == 0) return i + 1;
+      }
+    }
+    return null;
+  }
+
+  static List<SourceLine>? _extractJsonBank(
+    String raw,
+    List<String> warnings,
+  ) {
+    final arrayStart = RegExp(r'\b(?:const|let|var)\s+\w+\s*=\s*(?=\[\s*\{)');
+    for (final m in arrayStart.allMatches(raw)) {
+      final start = m.end;
+      final end = _matchJsonArrayEnd(raw, start);
+      if (end == null) continue;
+      Object? decoded;
+      try {
+        decoded = json.decode(raw.substring(start, end));
+      } catch (_) {
+        continue;
+      }
+      if (decoded is! List || decoded.isEmpty) continue;
+      final items = decoded.whereType<Map>().toList();
+      if (items.length != decoded.length) continue;
+      final sample = items.take(5).toList();
+      final hasStem = sample.isNotEmpty &&
+          sample.every((d) => d.containsKey('stem'));
+      final hasAns = sample.any(
+          (d) => d.containsKey('ans') || d.containsKey('answer'));
+      if (!hasStem || !hasAns) continue;
+
+      final lines = <SourceLine>[];
+      var section = '';
+      for (var i = 0; i < items.length; i++) {
+        final d = items[i];
+        final sec = [
+          _asText(d['part']),
+          _asText(d['pian']),
+          _asText(d['chap']),
+        ].where((s) => s.isNotEmpty).join(' ');
+        if (sec.isNotEmpty && sec != section) {
+          section = sec;
+          lines.add(SourceLine('# $section', 1, section));
+        }
+        final rawNo = d['id'] ?? d['num'] ?? (i + 1);
+        final no = int.tryParse('$rawNo') ?? (i + 1);
+        final stem = _asText(d['stem']);
+        if (stem.isNotEmpty) lines.add(SourceLine('$no. $stem', 1, section));
+        final opts = d['opts'];
+        if (opts is List) {
+          for (final o in opts) {
+            if (o is Map) {
+              final k = _asText(o['k']);
+              final v = _asText(o['v']);
+              if (k.isNotEmpty && v.isNotEmpty) {
+                lines.add(SourceLine('$k. $v', 1, section));
+              }
+            }
+          }
+        }
+        final ans = _asText(d['ans'] ?? d['answer']);
+        if (ans.isNotEmpty) lines.add(SourceLine('正确答案：$ans', 1, section));
+        final ana = _asText(d['ana'] ?? d['analysis']);
+        if (ana.isNotEmpty) lines.add(SourceLine('解析：$ana', 1, section));
+      }
+      warnings.add('从内嵌 JSON 题库恢复 ${items.length} 题');
+      return lines;
+    }
+    return null;
+  }
+
+  static List<SourceLine>? _extractCardBank(
+    String raw,
+    List<String> warnings,
+  ) {
+    final body = parse(raw).body;
+    if (body == null) return null;
+    final cards = body.querySelectorAll('.qcard');
+    if (cards.length < 2) return null;
+    if (!cards.take(5).any((c) =>
+        c.querySelector('.stem') != null || c.querySelector('.qbody') != null)) {
+      return null;
+    }
+
+    final lines = <SourceLine>[];
+    var section = '';
+    var serial = 0;
+    for (final card in cards) {
+      dom.Node? p = card.parent;
+      dom.Element? juan;
+      while (p != null) {
+        if (p is dom.Element && p.classes.contains('juan-card')) {
+          juan = p;
+          break;
+        }
+        p = p.parent;
+      }
+      if (juan != null) {
+        final jt = _asText(juan.querySelector('summary')?.text);
+        if (jt.isNotEmpty && jt != section) {
+          section = jt;
+          lines.add(SourceLine('# $section', 1, section));
+        }
+      }
+      final stemEl =
+          card.querySelector('.stem') ?? card.querySelector('.qstem-preview');
+      final stem = _asText(stemEl?.text);
+      serial++;
+      lines.add(SourceLine('$serial. $stem', 1, section));
+      for (final opt in card.querySelectorAll('.opt')) {
+        final label = _asText(opt.querySelector('.ol')?.text);
+        if (label.isEmpty) continue;
+        final full = _asText(opt.text);
+        final val =
+            full.startsWith(label) ? full.substring(label.length).trim() : full;
+        lines.add(SourceLine('$label $val', 1, section));
+      }
+      final ansLine = card.querySelector('.ans-line');
+      final ansChip = card.querySelector('.qans-chip');
+      var ans = '';
+      if (ansLine != null) {
+        ans = _asText(ansLine.text)
+            .replaceFirst(RegExp(r'^正确答案\s*'), '')
+            .trim();
+      } else if (ansChip != null) {
+        ans = _asText(ansChip.text);
+      }
+      if (ans.isNotEmpty) lines.add(SourceLine('正确答案：$ans', 1, section));
+      final ana = card.querySelector('.ana-text');
+      if (ana != null) {
+        final t = _asText(ana.text);
+        if (t.isNotEmpty) lines.add(SourceLine('解析：$t', 1, section));
+      }
+    }
+    warnings.add('从卡片式题库恢复 $serial 题');
+    return lines;
   }
 }

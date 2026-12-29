@@ -19,7 +19,7 @@ class QuestionSplitter {
   );
   // 题号兼容：1. / 1． / 1、 / 1) / 1） / 1: / 1： / 第1题 / 1.（无空格） / 三位数题号
   static final _questionHeader = RegExp(
-      r'^#*\s*(?:第\s*)?(\d{1,3})\s*(?:题\s*[.．、)）:：]?|[.．、)）:：])\s*(.*)$');
+      r'^#*\s*(?:第\s*)?(\d{1,4})\s*(?:题\s*[.．、)）:：]?|[.．、)）:：])\s*(.*)$');
   static final _optionLine = RegExp(r'^#*\s*([A-H])\s*[.．、)）:：]\s*(.*)$');
   static final _spaceOption = RegExp(r'^#*\s*([A-H])\s+(.+)$');
   static final _parenOption = RegExp(r'^#*\s*[（(]([A-H])[）)]\s*(.*)$');
@@ -35,7 +35,7 @@ class QuestionSplitter {
       r'(?:【?\s*(?:正确|参考)?\s*答案\s*】?\s*[：:．.]?\s*)([A-H]{1,8}|正确|错误|对|错|√|×)');
   /// 超长行兜底：识别内嵌题号（行首/空白/句读之后），防止 HTML <br> 丢失导致整卷压成一行
   static final _longLineQuestionMark = RegExp(
-      r'(?:^|[\s。；;：:])((?:第\s*)?(\d{1,3})\s*(?:题\s*[.．、)）:：]?|[.．、)）:：])\s*)');
+      r'(?:^|[\s。；;：:])((?:第\s*)?(\d{1,4})\s*(?:题\s*[.．、)）:：]?|[.．、)）:：])\s*(?!\d))');
 
   /// 按套卷标题切分，兼容多套卷合订文档。
   static List<VolumeSlice> splitByVolume(List<SourceLine> lines) {
@@ -88,16 +88,23 @@ class QuestionSplitter {
     const maxLineLen = 300;
     final out = <SourceLine>[];
     for (final l in lines) {
-      if (l.text.length <= maxLineLen) {
+      if (l.text.length <= maxLineLen ||
+          l.text.startsWith('解析') ||
+          l.text.startsWith('正确答案') ||
+          l.text.startsWith('【解析') ||
+          l.text.startsWith('【参考答案')) {
         out.add(l);
         continue;
       }
       final matches = _longLineQuestionMark.allMatches(l.text).toList();
       final nums = matches
           .map((m) => int.tryParse(m.group(2)!) ?? 0)
-          .where((n) => n >= 1 && n <= 200)
-          .toSet();
-      if (nums.length < 2) {
+          .where((n) => n >= 1 && n <= 9999)
+          .toSet()
+          .toList()
+        ..sort();
+      if (nums.length < 2 ||
+          !nums.any((n) => nums.contains(n + 1) || nums.contains(n + 2))) {
         out.add(l);
         continue;
       }
@@ -156,12 +163,12 @@ class QuestionSplitter {
       final qm = _questionHeader.firstMatch(text);
       if (qm != null) {
         final n = int.parse(qm.group(1)!);
-        if (n >= 1 && n <= 200) {
+        if (n >= 1 && n <= 9999) {
           flush();
           var effectiveNo = n;
           if (usedNumbers.contains(n)) {
             // 处理 OCR/排版错标：顺延到下一个未用题号并标记待校对
-            for (var cand = n + 1; cand <= 200; cand++) {
+            for (var cand = n + 1; cand <= 9999; cand++) {
               if (!usedNumbers.contains(cand)) {
                 effectiveNo = cand;
                 break;
@@ -381,10 +388,13 @@ class QuestionSplitter {
   }
 
   static String _extractAnswer(String raw) {
-    final s = raw.replaceAll(RegExp(r'\s+'), '');
-    final m = RegExp(r'([A-H]{1,8}|正确|错误|对|错|√|×)').firstMatch(s);
+    var s = raw.replaceAll(RegExp(r'\s+'), '');
+    s = s.replaceFirst(RegExp(r'[。；;，,、\.]?(?:解析|答案要点|见解析).*$'), '');
+    // 仅当整段是纯答案标记时按字母/判断提取，避免 "DNA / ATP" 被误判成 "D" / "A"
+    final m = RegExp(r'^([A-H]{1,8}|正确|错误|对|错|√|×)[。；;，,、\.]?$')
+        .firstMatch(s);
     if (m == null) {
-      // 填空/简答题的文字答案：保留首行，避免丢失
+      // 填空/名词解释/简答题的文字答案：保留首行，避免丢失
       final firstLine = s.split(RegExp(r'[。；;]')).first.trim();
       return firstLine.isNotEmpty && firstLine.length <= 120 &&
               !firstLine.contains('解析') &&

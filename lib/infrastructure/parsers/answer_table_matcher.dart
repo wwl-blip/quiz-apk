@@ -19,7 +19,7 @@ class AnswerTableResult {
 /// 列式：`|题号|1|2|3|...|` 下一行 `|答案|B|D|A|...|`
 class AnswerTableMatcher {
   static final _answerCell = RegExp(r'^[A-H]{1,8}$');
-  static final _numCell = RegExp(r'^\d{1,3}$');
+  static final _numCell = RegExp(r'^\d{1,4}$');
 
   /// 仅扫描速查表候选区（卷首到正文开始），降低误匹配。
   static AnswerTableResult extract(List<SourceLine> lines) {
@@ -36,7 +36,7 @@ class AnswerTableMatcher {
         final vals = _rowAnswers(zone[k].text);
         if (vals.isEmpty) continue;
         for (var j = 0; j < nums.length && j < vals.length; j++) {
-          if (nums[j] >= 1 && nums[j] <= 50) answers[nums[j]] = vals[j];
+          if (nums[j] >= 1 && nums[j] <= 9999) answers[nums[j]] = vals[j];
         }
         break;
       }
@@ -75,7 +75,7 @@ class AnswerTableMatcher {
     for (var i = 0; i < lines.length && i < 40; i++) {
       final t = lines[i].text;
       if (RegExp(r'(答案速查|参考答案速查|选择题答案|参考答案)').hasMatch(t) &&
-          !RegExp(r'^#*\s*\d{1,3}\s*[.．、)）]').hasMatch(t)) {
+          !RegExp(r'^#*\s*\d{1,4}\s*[.．、)）]').hasMatch(t)) {
         start = i;
         break;
       }
@@ -86,8 +86,8 @@ class AnswerTableMatcher {
       if (i > start) {
         // 逐题解析标题（兼容 "# 3. 答案 D"），排除紧凑答案行；
         // 注意 "### 一、单项选择题" 可能是速查表内的小标题，不能据此停止
-        if (RegExp(r'^#*\s*\d{1,3}\s*[.．、)）]\s*[^|]').hasMatch(t) &&
-            !RegExp(r'^#*\s*\d{1,3}[.．、][A-H]{1,8}(\s+#*\d{1,3}[.．、][A-H]{1,8})*$')
+        if (RegExp(r'^#*\s*\d{1,4}\s*[.．、)）]\s*[^|]').hasMatch(t) &&
+            !RegExp(r'^#*\s*\d{1,4}[.．、][A-H]{1,8}(\s+#*\d{1,4}[.．、][A-H]{1,8})*$')
                 .hasMatch(t)) {
           break;
         }
@@ -148,12 +148,12 @@ class AnswerTableMatcher {
     while (i + 1 < parts.length) {
       var numStr = parts[i];
       // 兼容 "1.A" / "1、" / "（1）"
-      final lead = RegExp(r'^[（(]?(\d{1,3})[）).．、]?$').firstMatch(numStr);
+      final lead = RegExp(r'^[（(]?(\d{1,4})[）).．、]?$').firstMatch(numStr);
       if (lead != null) {
         numStr = lead.group(1)!;
         final n = int.parse(numStr);
         final ans = parts[i + 1].replaceAll(RegExp(r'^[.．、:：]'), '');
-        if (n >= 1 && n <= 200 && _answerCell.hasMatch(ans)) {
+        if (n >= 1 && n <= 9999 && _answerCell.hasMatch(ans)) {
           out[n] = ans;
           i += 2;
           continue;
@@ -162,18 +162,18 @@ class AnswerTableMatcher {
       i++;
     }
     // 兼容带前缀的紧凑答案行："答案速查：1.A 2.D 3.B" / "1.A 2.D 3.B"
-    final inline = RegExp(r'(?<!\d)(\d{1,3})[.．、)）:：]\s*([A-H]{1,8})(?![A-Za-z])');
+    final inline = RegExp(r'(?<!\d)(\d{1,4})[.．、)）:：]\s*([A-H]{1,8})(?![A-Za-z])');
     for (final m in inline.allMatches(line)) {
       final n = int.parse(m.group(1)!);
-      if (n >= 1 && n <= 200) out[n] = m.group(2)!;
+      if (n >= 1 && n <= 9999) out[n] = m.group(2)!;
     }
     // 兼容区间速查："1-5 ABCDA" / "1～5 ABCDA"
-    final range = RegExp(r'(?<!\d)(\d{1,3})\s*[-—～~]\s*(\d{1,3})\s*[：:．.]?\s*([A-H]{2,12})(?![A-Za-z])');
+    final range = RegExp(r'(?<!\d)(\d{1,4})\s*[-—～~]\s*(\d{1,4})\s*[：:．.]?\s*([A-H]{2,12})(?![A-Za-z])');
     for (final m in range.allMatches(line)) {
       final a = int.parse(m.group(1)!);
       final b = int.parse(m.group(2)!);
       final letters = m.group(3)!.replaceAll(RegExp(r'\s+'), '');
-      if (b - a + 1 == letters.length && a >= 1 && b <= 200) {
+      if (b - a + 1 == letters.length && a >= 1 && b <= 9999) {
         for (var k = 0; k < letters.length; k++) {
           out[a + k] = letters[k];
         }
