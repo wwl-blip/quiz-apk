@@ -55,10 +55,12 @@ class TextUtils {
   /// 章节/大题标题识别。
   static String? sectionTitle(String line) {
     final s = cleanLine(line);
-    if (RegExp(r'^[一二三四五六七八九十]+\s*[、.．]\s*(单项|多项|判断|填空|简答|材料|分析|论述|综合)').hasMatch(s)) {
+    if (RegExp(r'^[一二三四五六七八九十]+\s*[、.．]\s*(单项|多项|选择|判断|填空|名词解释|简答|问答|材料|分析|论述|综合)').hasMatch(s)) {
       return s;
     }
-    if (RegExp(r'^第\s*[一二三四五六七八九十\d]+\s*[套章讲节]').hasMatch(s) && s.length < 50) {
+    if (RegExp(r'^第\s*[一二三四五六七八九十\d]+\s*[套章讲节]').hasMatch(s) &&
+        s.length < 60 &&
+        !s.contains('....')) {
       return s;
     }
     if (RegExp(r'^(单项|多项|判断|填空|简答|材料分析|分析)题\s*$').hasMatch(s)) {
