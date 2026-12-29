@@ -174,4 +174,31 @@ void main() {
     expect(qs.first.qNo, 1001);
     expect(qs.first.answer, contains('DNA'));
   });
+
+  test('章节题库每章从 1 重新编号时按卷独立编号', () {
+    final qs = QuestionSplitter.split(
+      docOf([
+        '第1章 绪论',
+        '一、选择题',
+        '1．第一题',
+        'A．甲',
+        'B．乙',
+        '【答案】A',
+        '2．第二题',
+        '【答案】B',
+        '第2章 染色体与DNA',
+        '一、选择题',
+        '1．第三章第一题',
+        '【答案】C',
+        '2．第三章第二题',
+        '【答案】D',
+      ]),
+      docId: 'd10',
+    );
+    expect(qs.length, 4);
+    expect(qs.map((q) => q.qNo).toList(), [1, 2, 1, 2]);
+    expect(qs.every((q) => q.conflictNote == null), isTrue);
+    expect(qs.map((q) => q.answer).toList(), ['A', 'B', 'C', 'D']);
+    expect(qs[3].section, '一、选择题');
+  });
 }

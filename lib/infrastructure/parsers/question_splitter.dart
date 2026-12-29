@@ -36,6 +36,14 @@ class QuestionSplitter {
   /// 超长行兜底：识别内嵌题号（行首/空白/句读之后），防止 HTML <br> 丢失导致整卷压成一行
   static final _longLineQuestionMark = RegExp(
       r'(?:^|[\s。；;：:])((?:第\s*)?(\d{1,4})\s*(?:题\s*[.．、)）:：]?|[.．、)）:：])\s*(?!\d))');
+  /// 章/部分/大题标题：用于为「每章从 1 重新编号」的题库自动分卷
+  static final _titleLike = RegExp(
+      r'^(?:[一二三四五六七八九十]+\s*[、.．]\s*(?:单项|多项|判断|填空|简答|材料|分析|论述|综合)'
+      r'|第\s*[一二三四五六七八九十\d]+\s*[套章讲节]'
+      r'|第\s*[一二三四五六七八九十]+\s*部分)');
+
+  static bool _isTitleLike(String text) =>
+      _titleLike.hasMatch(text) && !text.contains('....') && text.length < 60;
 
   /// 按套卷标题切分，兼容多套卷合订文档。
   static List<VolumeSlice> splitByVolume(List<SourceLine> lines) {
@@ -128,7 +136,71 @@ class QuestionSplitter {
     return out;
   }
 
+  /// 按题号回绕自动分卷：章/题型题库常从 1 重新编号，若整篇共用一套 usedNumbers，
+  /// 会把几乎全部题号顺延改写。这里在回绕处切分子卷，各卷独立编号与匹配速查表。
+  static List<VolumeSlice> _splitByNumberReset(List<SourceLine> lines) {
+    final marks = <int>[];
+    var prev = 0;
+    var titleChanged = false;
+    for (var i = 0; i < lines.length; i++) {
+      final m = _questionHeader.firstMatch(lines[i].text);
+      if (m != null) {
+        final n = int.tryParse(m.group(1)!) ?? 0;
+        if (n >= 1 && n <= 9999) {
+          if ((n < prev && n <= 3) || (titleChanged && n <= prev && prev > 0)) {
+            marks.add(i);
+          }
+          prev = n;
+          titleChanged = false;
+        }
+        continue;
+      }
+      if (_isTitleLike(lines[i].text)) titleChanged = true;
+    }
+    if (marks.isEmpty) return [VolumeSlice('全卷', lines)];
+
+    final bounds = <int>[0, ...marks, lines.length];
+    final out = <VolumeSlice>[];
+    for (var k = 0; k < bounds.length - 1; k++) {
+      final start = bounds[k];
+      final end = bounds[k + 1];
+      var title = '';
+      for (var j = start - 1; j >= 0 && j >= start - 25; j--) {
+        if (_isTitleLike(lines[j].text)) {
+          final t = lines[j].text;
+          title = t.length > 40 ? t.substring(0, 40) : t;
+          break;
+        }
+      }
+      out.add(VolumeSlice(
+        '卷${k + 1}${title.isEmpty ? '' : '·$title'}',
+        lines.sublist(start, end),
+      ));
+    }
+    return out;
+  }
+
   static List<Question> _parseSlice(
+    VolumeSlice slice, {
+    required String docId,
+    required bool ocrUsed,
+  }) {
+    final parts = _splitByNumberReset(slice.lines);
+    final result = <Question>[];
+    for (var i = 0; i < parts.length; i++) {
+      final key = parts.length == 1
+          ? slice.volumeKey
+          : '${slice.volumeKey}·${parts[i].volumeKey}';
+      result.addAll(_parseVolume(
+        VolumeSlice(key, parts[i].lines),
+        docId: docId,
+        ocrUsed: ocrUsed,
+      ));
+    }
+    return result;
+  }
+
+  static List<Question> _parseVolume(
     VolumeSlice slice, {
     required String docId,
     required bool ocrUsed,
