@@ -277,7 +277,7 @@ class HtmlExtractor implements TextExtractor {
     final body = parse(raw).body;
     if (body == null) return null;
     final cards = body.querySelectorAll('.qcard');
-    if (cards.length < 2) return null;
+    if (cards.isEmpty) return null;
     if (!cards.take(5).any((c) =>
         c.querySelector('.stem') != null || c.querySelector('.qbody') != null)) {
       return null;
