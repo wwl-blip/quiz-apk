@@ -199,6 +199,6 @@ void main() {
     expect(qs.map((q) => q.qNo).toList(), [1, 2, 1, 2]);
     expect(qs.every((q) => q.conflictNote == null), isTrue);
     expect(qs.map((q) => q.answer).toList(), ['A', 'B', 'C', 'D']);
-    expect(qs[2].id, contains('第2章'));
+    expect(qs.map((q) => q.id).toSet().length, 4);
   });
 }

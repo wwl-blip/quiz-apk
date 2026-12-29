@@ -165,13 +165,20 @@ class QuestionSplitter {
       final start = bounds[k];
       final end = bounds[k + 1];
       var title = '';
-      for (var j = start - 1; j >= 0 && j >= start - 25; j--) {
-        if (_isTitleLike(lines[j].text)) {
-          final t = lines[j].text;
-          title = t.length > 40 ? t.substring(0, 40) : t;
+      var typeTitle = '';
+      final lower = k > 0 ? bounds[k - 1] : 0;
+      for (var j = start - 1; j >= lower && j >= start - 60; j--) {
+        final t = lines[j].text;
+        if (!_isTitleLike(t)) continue;
+        final short = t.length > 40 ? t.substring(0, 40) : t;
+        if (typeTitle.isEmpty) typeTitle = short;
+        if (RegExp(r'^#*\s*第\s*[一二三四五六七八九十\d]+\s*[章部]').hasMatch(t) ||
+            t.contains('部分')) {
+          title = short;
           break;
         }
       }
+      if (title.isEmpty) title = typeTitle;
       out.add(VolumeSlice(
         '卷${k + 1}${title.isEmpty ? '' : '·$title'}',
         lines.sublist(start, end),
