@@ -179,6 +179,28 @@ class HtmlExtractor implements TextExtractor {
   static String _asText(Object? v) =>
       v == null ? '' : TextUtils.cleanLine(v.toString());
 
+  /// 取元素文本但跳过 class 含 `mark` 的子元素（卡片题库里的 ✓ 标记）。
+  static String _textWithoutMark(dom.Element el) {
+    final buf = StringBuffer();
+    void walk(dom.Node node) {
+      if (node is dom.Text) {
+        buf.write(node.text);
+        return;
+      }
+      if (node is dom.Element) {
+        if (node.classes.contains('mark')) return;
+        for (final c in node.nodes) {
+          walk(c);
+        }
+      }
+    }
+
+    for (final c in el.nodes) {
+      walk(c);
+    }
+    return _asText(buf.toString());
+  }
+
   static int? _matchJsonArrayEnd(String raw, int start) {
     var depth = 0;
     var inStr = false;
@@ -311,7 +333,8 @@ class HtmlExtractor implements TextExtractor {
       for (final opt in card.querySelectorAll('.opt')) {
         final label = _asText(opt.querySelector('.ol')?.text);
         if (label.isEmpty) continue;
-        final full = _asText(opt.text);
+        // 跳过 .mark 子元素（正确答案后的 ✓ 标记），避免混入选项文本或泄露答案
+        final full = _textWithoutMark(opt);
         final val =
             full.startsWith(label) ? full.substring(label.length).trim() : full;
         lines.add(SourceLine('$label $val', 1, section));

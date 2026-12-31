@@ -17,19 +17,24 @@ class QuestionSplitter {
   static final _volumeHeader = RegExp(
     r'(套卷|模拟试题|终极预测|冲刺卷|试卷)\s*[（(]\s*([一二三四五六七八九十\d]+)\s*[）)]',
   );
-  // 题号兼容：1. / 1． / 1、 / 1) / 1） / 1: / 1： / 第1题 / 1.（无空格） / 三位数题号
+  // 题号兼容：1. / 1． / 1、 / 1) / 1） / 1: / 1： / 第1题 / 1.（无空格） / 四位题号
+  // 排除 `5.8S`、`18.7°` 这类以小数/版本号开头的正文行（点后紧跟数字不算题号）
   static final _questionHeader = RegExp(
-      r'^#*\s*(?:第\s*)?(\d{1,4})\s*(?:题\s*[.．、)）:：]?|[.．、)）:：])\s*(.*)$');
-  static final _optionLine = RegExp(r'^#*\s*([A-H])\s*[.．、)）:：]\s*(.*)$');
+      r'^#*\s*(?:第\s*)?(\d{1,4})\s*(?:题\s*[.．、)）:：]?|[.．](?!\d)|[、)）:：])\s*(.*)$');
+  /// 选项行；半角 `.` 后紧跟 ASCII 字母视为英文缩写（如 `E.coli`）不算选项，
+  /// 全角 `．` 后允许接英文（如 `B．DNA 去甲基化`）。
+  static final _optionLine =
+      RegExp(r'^#*\s*([A-H])\s*(?:\.(?![A-Za-z])|[．、)）:：])\s*(.*)$');
   static final _spaceOption = RegExp(r'^#*\s*([A-H])\s+(.+)$');
   static final _parenOption = RegExp(r'^#*\s*[（(]([A-H])[）)]\s*(.*)$');
   static final _answerLine = RegExp(
       r'^#*\s*(?:【?\s*(?:正确|参考)?\s*答案\s*】?|答)\s*[：:．.、]?\s*(.*)$');
   static final _explanationLine = RegExp(
       r'^#*\s*(?:【?\s*(?:试题\s*)?解析\s*】?|答案解析|【?\s*答案要点\s*】?|【?解析要点】?|解析)\s*[：:]?\s*(.*)$');
-  /// 行内选项标记，用于拆分 "A. 甲 B. 乙 C. 丙 D. 丁"
+  /// 行内选项标记，用于拆分 "A. 甲 B. 乙 C. 丙 D. 丁"；排除 `E.coli` 这类英文缩写，
+  /// 也排除 `(A) 泛酸； (B) 烟酸` 这种连线题题干里的括号编号（只认行首/空白 + 字母 + 标点）。
   static final _inlineOptionMark =
-      RegExp(r'(?:^|[\s（(])([A-H])\s*[.．、)）:：]\s*');
+      RegExp(r'(?:^|\s)([A-H])\s*(?:\.(?![A-Za-z])|[．、)）:：])\s*');
   /// 行内答案标记，用于拆分 "答案：A。解析：..."
   static final _inlineAnswerMark = RegExp(
       r'(?:【?\s*(?:正确|参考)?\s*答案\s*】?\s*[：:．.]?\s*)([A-H]{1,8}|正确|错误|对|错|√|×)');
@@ -42,8 +47,12 @@ class QuestionSplitter {
       r'|第\s*[一二三四五六七八九十\d]+\s*[套章讲节]'
       r'|第\s*[一二三四五六七八九十]+\s*部分)');
 
+  /// 抽取器生成的 `# 卷/章节标题` 行（如卡片题库的「# 肖八 第1卷 共38题」）也视为标题，
+  /// 避免被拼进上一题的题干或解析。
   static bool _isTitleLike(String text) =>
-      _titleLike.hasMatch(text) && !text.contains('....') && text.length < 60;
+      !text.contains('....') &&
+      text.length < 60 &&
+      (_titleLike.hasMatch(text) || text.startsWith('# '));
 
   /// 按套卷标题切分，兼容多套卷合订文档。
   static List<VolumeSlice> splitByVolume(List<SourceLine> lines) {
@@ -217,6 +226,8 @@ class QuestionSplitter {
     final result = <Question>[];
     final usedNumbers = <int>{};
     _QuestionBuilder? cur;
+    // 原书「相关试题：」附录段落：跳过其内容，避免拼进本题题干
+    var inRelated = false;
 
     void flush() {
       if (cur == null) return;
@@ -244,6 +255,7 @@ class QuestionSplitter {
         final n = int.parse(qm.group(1)!);
         if (n >= 1 && n <= 9999) {
           flush();
+          inRelated = false;
           var effectiveNo = n;
           if (usedNumbers.contains(n)) {
             // 处理 OCR/排版错标：顺延到下一个未用题号并标记待校对
@@ -292,7 +304,96 @@ class QuestionSplitter {
       if (cur == null) continue;
 
       // 章节/大题标题不属于任何题目：跳过，避免拼入答案或解析，也不截断当前题
-      if (_isTitleLike(text)) continue;
+      if (_isTitleLike(text)) {
+        inRelated = false;
+        continue;
+      }
+
+      // 原书「相关试题：」段落是延伸考题，不属于本题正文；跳过直到答案/解析行
+      if (RegExp(r'^相关试题\s*[：:]?').hasMatch(text)) {
+        inRelated = true;
+        continue;
+      }
+      if (inRelated) {
+        if (_answerLine.hasMatch(text) || _explanationLine.hasMatch(text)) {
+          inRelated = false;
+        } else {
+          continue;
+        }
+      }
+
+      // 1) 答案行 / 解析行优先处理：避免「正确答案：D …… A. …… B. ……」这类含下一题内容的
+      //    答案行被行内选项逻辑拆开，把下一题题干与选项塞进当前题。
+      if (_answerLine.hasMatch(text) && !_explanationLine.hasMatch(text)) {
+        final rest = _answerLine.firstMatch(text)!.group(1)!.trim();
+        // 仅排除真正的「速查表」提示，不能单看首字「表」（表皮/表达/表型…都是正常答案）
+        if (!rest.startsWith('速查') &&
+            !rest.startsWith('答案速查') &&
+            !rest.startsWith('见速查')) {
+          cur!.answerBuf.writeln(rest);
+          cur!.phase = _Phase.answer;
+          continue;
+        }
+      }
+
+      if (_explanationLine.hasMatch(text)) {
+        final rest = _explanationLine.firstMatch(text)!.group(1)!.trim();
+        cur!.explanationBuf.writeln(rest);
+        cur!.phase = _Phase.explanation;
+        continue;
+      }
+
+      // 2) 源文档漏写题号的新题：上一题已进入答案/解析阶段，本行以来源标记结尾（[XX大学2014研]）
+      //    或下一行紧跟答案且本行含填空/括号/问号，则按新题切分并顺延题号。
+      final nextText =
+          i + 1 < slice.lines.length ? slice.lines[i + 1].text : null;
+      if (_looksLikeUnnumberedStem(cur!, text, nextText)) {
+        flush();
+        var effectiveNo = 0;
+        for (final cand in usedNumbers) {
+          if (cand > effectiveNo) effectiveNo = cand;
+        }
+        effectiveNo += 1;
+        cur = _QuestionBuilder(
+          qNo: effectiveNo,
+          originalNo: effectiveNo,
+          page: line.page,
+          section: line.section,
+        );
+        cur!.renumberNote = '原文档此处缺题号，已按顺序编为 $effectiveNo，请核对';
+        cur!.stemBuf.writeln(text);
+        continue;
+      }
+
+      // 2b) 跨行题干：本行不以句末标点结尾，且「本行+下一行」整体以来源标记结尾，
+      //     说明下一行才是题干最后一行，两行应同属新题。
+      if (nextText != null &&
+          (cur!.phase == _Phase.answer || cur!.phase == _Phase.explanation) &&
+          text.length < 120 &&
+          !text.startsWith('|') &&
+          _questionHeader.firstMatch(nextText) == null &&
+          _optionLine.firstMatch(nextText) == null &&
+          _answerLine.firstMatch(nextText) == null &&
+          _explanationLine.firstMatch(nextText) == null &&
+          !RegExp(r'[。！？!?；;]$').hasMatch(text) &&
+          RegExp(r'[\[［][^\]］]{2,30}研[\]］]\s*$').hasMatch('$text$nextText')) {
+        flush();
+        var effectiveNo = 0;
+        for (final cand in usedNumbers) {
+          if (cand > effectiveNo) effectiveNo = cand;
+        }
+        effectiveNo += 1;
+        cur = _QuestionBuilder(
+          qNo: effectiveNo,
+          originalNo: effectiveNo,
+          page: line.page,
+          section: line.section,
+        );
+        cur!.renumberNote = '原文档此处缺题号，已按顺序编为 $effectiveNo，请核对';
+        cur!.stemBuf.writeln('$text$nextText');
+        i++; // 下一行已并入题干
+        continue;
+      }
 
       // 行内多选项："A. 甲 B. 乙 C. 丙 D. 丁"
       final inlinePrefix =
@@ -326,22 +427,6 @@ class QuestionSplitter {
           _captureInlineAnswer(val, cur!);
           continue;
         }
-      }
-
-      if (_answerLine.hasMatch(text) && !_explanationLine.hasMatch(text)) {
-        final rest = _answerLine.firstMatch(text)!.group(1)!.trim();
-        if (!rest.startsWith('速查') && !rest.startsWith('表')) {
-          cur!.answerBuf.writeln(rest);
-          cur!.phase = _Phase.answer;
-          continue;
-        }
-      }
-
-      if (_explanationLine.hasMatch(text)) {
-        final rest = _explanationLine.firstMatch(text)!.group(1)!.trim();
-        cur!.explanationBuf.writeln(rest);
-        cur!.phase = _Phase.explanation;
-        continue;
       }
 
       _captureInlineAnswer(text, cur!);
@@ -380,6 +465,14 @@ class QuestionSplitter {
     final tableAnswer = answerTable[b.qNo];
 
     var answer = inlineAnswer;
+    // 选择题的答案若混入了后续文字（如源数据「D 遗传密码的简并性…」），取开头的选项字母。
+    // 负向前瞻避免把 "ArRNA" 这类以 A 开头的英文词误截成 "A"。
+    if (b.options.length >= 2 &&
+        answer.isNotEmpty &&
+        !RegExp(r'^[A-H]{1,8}$|^(?:正确|错误)$').hasMatch(answer)) {
+      final m = RegExp(r'^([A-H]{1,8})(?![A-Za-z])').firstMatch(answer);
+      if (m != null) answer = m.group(1)!;
+    }
     var status = ReviewStatus.ready;
     String? conflictNote = b.renumberNote;
 
@@ -448,6 +541,15 @@ class QuestionSplitter {
     if (keys.toSet().length < 2) return null;
     // 防止把解析正文中的 "A. ... B. ..." 误当选项
     if (cur.phase == _Phase.answer || cur.phase == _Phase.explanation) return null;
+    // 行首已是选项标记时，后续选项必须按字母顺序递增（A→B→C…）；
+    // 否则行内的 "B、" 可能是选项正文里的化学式/编号（如 "组蛋白H₂ B、H₃"）。
+    if (_optionLine.hasMatch(text)) {
+      var expect = keys.first.codeUnitAt(0) + 1;
+      for (var j = 1; j < keys.length; j++) {
+        if (keys[j].codeUnitAt(0) != expect) return null;
+        expect++;
+      }
+    }
     final prefix = text.substring(0, marks.first.start).trim();
     for (var j = 0; j < marks.length; j++) {
       final start = marks[j].end;
@@ -470,24 +572,51 @@ class QuestionSplitter {
   }
 
   static String _extractAnswer(String raw) {
-    var s = raw.replaceAll(RegExp(r'\s+'), '');
-    s = s.replaceFirst(RegExp(r'[。；;，,、\.]?(?:解析|答案要点|见解析).*$'), '');
-    // 仅当整段是纯答案标记时按字母/判断提取，避免 "DNA / ATP" 被误判成 "D" / "A"
-    final m = RegExp(r'^([A-H]{1,8}|正确|错误|对|错|√|×)[。；;，,、\.]?$')
-        .firstMatch(s);
-    if (m == null) {
-      // 填空/名词解释/简答题的文字答案：保留首行，避免丢失
-      final firstLine = s.split(RegExp(r'[。；;]')).first.trim();
-      return firstLine.isNotEmpty && firstLine.length <= 120 &&
-              !firstLine.contains('解析') &&
-              !firstLine.contains('见答案')
-          ? firstLine
-          : '';
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    // 截掉行内解析部分：只认明确的「解析：/【解析】/答案要点：/见解析」标记
+    var s = trimmed.replaceFirst(
+      RegExp(
+        r'[。；;，,、\.\s]*(?:【\s*解析\s*】|解析\s*[：:]|【\s*答案要点\s*】|答案要点\s*[：:]|见解析)[\s\S]*$',
+      ),
+      '',
+    );
+    s = s.trim();
+    if (s.isEmpty) return '';
+    // 纯答案（选项字母 / 判断）：去空白与分隔符后归一化（"B;C" → "BC"，"√" → "正确"）
+    final compact = s.replaceAll(RegExp(r'[\s,，、;；]'), '');
+    final m = RegExp(r'^([A-H]{1,8}|正确|错误|对|错|√|×)[。\.]?$').firstMatch(compact);
+    if (m != null) {
+      final v = m.group(1)!;
+      if (v == '√' || v == '正确' || v == '对') return '正确';
+      if (v == '×' || v == '错误' || v == '错') return '错误';
+      return v;
     }
-    final v = m.group(1)!;
-    if (v == '√' || v == '正确' || v == '对') return '正确';
-    if (v == '×' || v == '错误' || v == '错') return '错误';
-    return v;
+    // 填空/名词解释/简答/论述的文字答案：完整保留，不能截成第一句
+    return s;
+  }
+
+  /// 源文档漏写题号的新题判定：上一题已进入答案/解析阶段，
+  /// 当前行以来源标记（如「[云南大学2007研]」）结尾，或下一行紧跟答案且本行含填空/括号/问号。
+  static bool _looksLikeUnnumberedStem(
+    _QuestionBuilder cur,
+    String text,
+    String? nextText,
+  ) {
+    if (cur.phase != _Phase.answer && cur.phase != _Phase.explanation) {
+      return false;
+    }
+    if (text.length > 200) return false;
+    // 排除分析题小问「（1）…」「(2)…」等续行
+    if (RegExp(r'^[（(]\s*\d+\s*[）)]').hasMatch(text)) return false;
+    if (RegExp(r'[\[［][^\]］]{2,30}研[\]］]\s*$').hasMatch(text)) return true;
+    final nextIsAnswer = nextText != null &&
+        (_answerLine.hasMatch(nextText) || _explanationLine.hasMatch(nextText));
+    final nextIsOption = nextText != null && _optionLine.hasMatch(nextText);
+    if (!nextIsAnswer && !nextIsOption) return false;
+    final hasBlank = RegExp(r'_{2,}|（\s*）|\(\s*\)').hasMatch(text);
+    final isQuestion = text.endsWith('?') || text.endsWith('？');
+    return hasBlank || isQuestion;
   }
 
   static String _normalizeAnswer(String s) {

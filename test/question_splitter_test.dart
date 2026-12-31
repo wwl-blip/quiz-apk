@@ -175,6 +175,102 @@ void main() {
     expect(qs.first.answer, contains('DNA'));
   });
 
+  test('填空题多空文字答案完整保留，不被截成第一句', () {
+    final qs = QuestionSplitter.split(
+      docOf([
+        '1．糖原和支链淀粉结构上非常相似，构件分子均是______。',
+        '【答案】D-葡萄糖； a-1.4- 糖苷键； a-1.6- 糖苷键',
+      ]),
+      docId: 'd11',
+    );
+    expect(qs.length, 1);
+    expect(qs.first.type, QuestionType.blank);
+    expect(qs.first.answer, contains('a-1.6- 糖苷键'));
+  });
+
+  test('答案以「表」开头不被误当速查表提示', () {
+    final qs = QuestionSplitter.split(
+      docOf([
+        '1．叶的表皮由______组织与______组织构成。',
+        '【答案】表皮；机械',
+      ]),
+      docId: 'd12',
+    );
+    expect(qs.length, 1);
+    expect(qs.first.answer, '表皮；机械');
+    expect(qs.first.stem, isNot(contains('【答案】')));
+  });
+
+  test('含下一题内容的答案行不被行内选项拆开', () {
+    final qs = QuestionSplitter.split(
+      docOf([
+        '1. 遗传密码中三个终止密码子是( )。',
+        'A. UAA、UUA、UGA',
+        'B. UGA、UAG、UAC',
+        'C. UAG、UAA、AUG',
+        'D. UAA、UAG、UGA',
+        '正确答案：D 遗传密码的简并性是指( )。 A. 密码子之间无标点间隔 B. 一个氨基酸可以有一个以上的密码子编码',
+        '2. 下一题',
+        '答案：B',
+      ]),
+      docId: 'd13',
+    );
+    expect(qs.length, 2);
+    expect(qs[0].answer, 'D');
+    expect(qs[0].stem, isNot(contains('简并性')));
+    expect(qs[0].options.length, 4);
+  });
+
+  test('E.coli 不被误判为选项 E，5.8S 不被误判为题号', () {
+    final qs = QuestionSplitter.split(
+      docOf([
+        '7．T4 DNA 连接酶和E.coli 连接酶都能催化平末端和黏性末端的连接。（  ）',
+        '【答案】错',
+        '【解析】E.coli 连接酶只能催化黏性末端的连接。',
+        '5.8S 和26～28SrRNA 基因组成一个转录单位，由RNA 聚合酶Ⅰ转录。',
+      ]),
+      docId: 'd14',
+    );
+    expect(qs.length, 1);
+    expect(qs.first.type, QuestionType.judge);
+    expect(qs.first.options, isEmpty);
+    expect(qs.first.answer, '错误');
+    expect(qs.first.stem, contains('E.coli'));
+  });
+
+  test('卷标题行不混入分析题解析', () {
+    final qs = QuestionSplitter.split(
+      docOf([
+        '# 肖八 第1卷 共38题',
+        '1. 结合材料回答问题：',
+        '解析：材料分析要点',
+        '# 肖八 第2卷 共38题',
+        '2. 下一卷题目',
+        '答案：A',
+      ]),
+      docId: 'd15',
+    );
+    expect(qs.length, 2);
+    expect(qs.first.explanation, isNot(contains('共38题')));
+  });
+
+  test('源文档缺题号的新题按顺序切分并标记待校对', () {
+    final qs = QuestionSplitter.split(
+      docOf([
+        '1．第一题题干',
+        '【答案】A',
+        '【解析】第一题解析。',
+        'RNA有哪三种：______、______、______。[云南大学2007研]',
+        '【答案】rRNA；mRNA；tRNA',
+      ]),
+      docId: 'd16',
+    );
+    expect(qs.length, 2);
+    expect(qs[1].stem, contains('RNA有哪三种'));
+    expect(qs[1].answer, 'rRNA；mRNA；tRNA');
+    expect(qs[1].conflictNote, contains('缺题号'));
+  });
+
   test('章节题库每章从 1 重新编号时按卷独立编号', () {
     final qs = QuestionSplitter.split(
       docOf([
