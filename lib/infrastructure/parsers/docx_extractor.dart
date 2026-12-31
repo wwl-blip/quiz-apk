@@ -320,7 +320,7 @@ class _WordNumbering {
     if (absId == null) return null;
     final levels = _abstractLevels[absId];
     if (levels == null || levels.isEmpty) return null;
-    final level = levels[ilvl] ?? levels[levels.keys.first];
+    final level = levels[ilvl] ?? levels[levels.keys.first]!;
     final counter = _counters.putIfAbsent(numId, () => {});
     final current = counter[ilvl] ?? level.start;
     counter[ilvl] = current + 1;
@@ -352,17 +352,17 @@ class _WordNumbering {
         return _format(n, 'upperLetter').toLowerCase();
       case 'upperRoman':
       case 'lowerRoman':
-        const vals = [
-          [1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'],
-          [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'],
-          [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I'],
-        ];
+        const vals = <int, String>{
+          1000: 'M', 900: 'CM', 500: 'D', 400: 'CD',
+          100: 'C', 90: 'XC', 50: 'L', 40: 'XL',
+          10: 'X', 9: 'IX', 5: 'V', 4: 'IV', 1: 'I',
+        };
         var x = n;
         final buf = StringBuffer();
-        for (final pair in vals) {
-          while (x >= pair[0] as int) {
-            buf.write(pair[1]);
-            x -= pair[0] as int;
+        for (final entry in vals.entries) {
+          while (x >= entry.key) {
+            buf.write(entry.value);
+            x -= entry.key;
           }
         }
         return fmt == 'lowerRoman' ? buf.toString().toLowerCase() : buf.toString();
