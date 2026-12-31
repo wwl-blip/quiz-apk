@@ -171,7 +171,7 @@ class _QuizSessionScreenState extends ConsumerState<QuizSessionScreen> {
                 QuestionMetaRow(_q),
                 const SizedBox(height: 12),
                 LatexText(
-                  _q.stem,
+                  text: _q.stem,
                   style: const TextStyle(fontSize: 16, height: 1.5),
                 ),
                 const SizedBox(height: 16),
@@ -247,7 +247,7 @@ class _QuizSessionScreenState extends ConsumerState<QuizSessionScreen> {
             children: [
               Text('${o.key}. ',
                   style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
-              Expanded(child: LatexText(o.text)),
+              Expanded(child: LatexText(text: o.text)),
             ],
           ),
         ),
@@ -312,7 +312,7 @@ class _QuizSessionScreenState extends ConsumerState<QuizSessionScreen> {
               const Text('解析',
                   style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
               const SizedBox(height: 4),
-              LatexText(_q.explanation, style: const TextStyle(height: 1.5)),
+              LatexText(text: _q.explanation, style: const TextStyle(height: 1.5)),
             ],
           ],
         ),

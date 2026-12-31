@@ -134,7 +134,7 @@ class _ReciteScreenState extends ConsumerState<ReciteScreen> {
                   children: [
                     QuestionMetaRow(q),
                     const SizedBox(height: 12),
-                    LatexText(q.stem,
+                    LatexText(text: q.stem,
                         style: const TextStyle(fontSize: 16, height: 1.5)),
                     if (q.options.isNotEmpty) ...[
                       const SizedBox(height: 12),
@@ -146,7 +146,7 @@ class _ReciteScreenState extends ConsumerState<ReciteScreen> {
                             children: [
                               Text('${o.key}. ',
                                   style: const TextStyle(fontWeight: FontWeight.w600)),
-                              Expanded(child: LatexText(o.text)),
+                              Expanded(child: LatexText(text: o.text)),
                             ],
                           ),
                         ),
@@ -174,7 +174,7 @@ class _ReciteScreenState extends ConsumerState<ReciteScreen> {
                                 const Text('解析',
                                     style: TextStyle(fontWeight: FontWeight.w600)),
                                 const SizedBox(height: 4),
-                                LatexText(q.explanation,
+                                LatexText(text: q.explanation,
                                     style: const TextStyle(height: 1.5)),
                               ],
                             ],
@@ -219,7 +219,7 @@ class _ReciteScreenState extends ConsumerState<ReciteScreen> {
                         children: [
                           Expanded(
                             child: FilledButton.icon(
-                              onPressed: _busy
+                              onPressed: _saveBusy
                                   ? null
                                   : () => _markAndNext(
                                       q, questions, ReciteMark.memorized),
@@ -230,7 +230,7 @@ class _ReciteScreenState extends ConsumerState<ReciteScreen> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: OutlinedButton.icon(
-                              onPressed: _busy
+                              onPressed: _saveBusy
                                   ? null
                                   : () =>
                                       _markAndNext(q, questions, ReciteMark.review),
@@ -285,8 +285,10 @@ class _ReciteScreenState extends ConsumerState<ReciteScreen> {
         _index = next;
         _showAnswer = false;
       });
-      ref.invalidate(_reciteMarksProvider(docId));
-      ref.invalidate(_reciteStatsProvider(docId));
+      if (docId != null) {
+        ref.invalidate(_reciteMarksProvider(docId));
+        ref.invalidate(_reciteStatsProvider(docId));
+      }
     } finally {
       if (mounted) setState(() => _saveBusy = false);
     }

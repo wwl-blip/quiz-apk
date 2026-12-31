@@ -68,7 +68,9 @@ class AnswerChecker {
   /// 填空/文本答案标准化：去空白、统一标点、小写化。
   static String normalizeText(String s) {
     var t = toHalfWidth(s).toLowerCase();
-    t = t.replaceAll(RegExp(r'[\s\u3000,，.。、;；:：!！?？"\'()\[\]{}（）【】《》\-—_]'), '');
+    t = t.replaceAll(
+        RegExp(r'[\s\u3000,，.。、;；:：!！?？()\[\]{}（）【】《》\-—_]'), '');
+    t = t.replaceAll('"', '').replaceAll("'", '');
     return t;
   }
 
