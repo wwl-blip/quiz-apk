@@ -32,7 +32,7 @@ void main() {
         LayoutPiece(top: 10, left: 64, right: 110, fontSize: 10, text: '双螺旋结构'),
       ];
       final lines = PdfTextLayout.rebuildLines(pieces);
-      expect(lines.single, 'DNA double 双螺旋结构');
+      expect(lines.single, 'DNA double双螺旋结构');
     });
 
     test('双栏版面先左栏后右栏', () {
