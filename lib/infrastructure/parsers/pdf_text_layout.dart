@@ -40,35 +40,62 @@ class PdfTextLayout {
 
     final rows = _clusterRows(usable);
 
-    // 双栏版面检测：必须基于已聚类的视觉行（整行较窄且分列两侧），
-    // 不能用零散片段判断，否则单栏中文 PDF 会被误拆。
-    if (pageWidth > 200 && rows.length >= 20) {
-      final leftRows = <List<LayoutPiece>>[];
-      final rightRows = <List<LayoutPiece>>[];
+    // 双栏版面：大量视觉行内部存在超过页宽 12% 的水平空白间隙时，按最大间隙分栏。
+    // 单栏中文 PDF 的词间/字体间空隙远小于该阈值，不会误判。
+    if (pageWidth > 200 && rows.length >= 10) {
+      final gapThreshold = pageWidth * 0.12;
+      var gappedRows = 0;
       for (final row in rows) {
-        var minL = double.infinity;
-        var maxR = 0.0;
-        for (final p in row) {
-          if (p.left < minL) minL = p.left;
-          if (p.right > maxR) maxR = p.right;
-        }
-        if (maxR - minL >= pageWidth * 0.45) continue;
-        if (maxR < pageWidth * 0.50) {
-          leftRows.add(row);
-        } else if (minL > pageWidth * 0.50) {
-          rightRows.add(row);
-        }
+        if (_maxGap(row) > gapThreshold) gappedRows++;
       }
-      if (leftRows.length >= 10 &&
-          rightRows.length >= 10 &&
-          leftRows.length + rightRows.length >= rows.length * 0.6) {
-        return [
-          ..._joinRows(leftRows),
-          ..._joinRows(rightRows),
-        ];
+      if (gappedRows >= 10 && gappedRows >= rows.length * 0.5) {
+        final leftRows = <List<LayoutPiece>>[];
+        final rightRows = <List<LayoutPiece>>[];
+        final mid = pageWidth / 2;
+        for (final row in rows) {
+          final ordered = _sortByLeft(row);
+          final split = _splitIndex(ordered, gapThreshold);
+          if (split > 0) {
+            leftRows.add(ordered.sublist(0, split));
+            rightRows.add(ordered.sublist(split));
+          } else if (ordered.isNotEmpty &&
+              (ordered.first.left + ordered.last.right) / 2 < mid) {
+            leftRows.add(ordered);
+          } else {
+            rightRows.add(ordered);
+          }
+        }
+        return [..._joinRows(leftRows), ..._joinRows(rightRows)];
       }
     }
     return _joinRows(rows);
+  }
+
+  static List<LayoutPiece> _sortByLeft(List<LayoutPiece> row) =>
+      List<LayoutPiece>.from(row)..sort((a, b) => a.left.compareTo(b.left));
+
+  static double _maxGap(List<LayoutPiece> row) {
+    if (row.length < 2) return 0;
+    final ordered = _sortByLeft(row);
+    var maxGap = 0.0;
+    for (var i = 1; i < ordered.length; i++) {
+      final gap = ordered[i].left - ordered[i - 1].right;
+      if (gap > maxGap) maxGap = gap;
+    }
+    return maxGap;
+  }
+
+  static int _splitIndex(List<LayoutPiece> ordered, double threshold) {
+    var bestGap = 0.0;
+    var bestIdx = -1;
+    for (var i = 1; i < ordered.length; i++) {
+      final gap = ordered[i].left - ordered[i - 1].right;
+      if (gap > bestGap) {
+        bestGap = gap;
+        bestIdx = i;
+      }
+    }
+    return bestGap > threshold ? bestIdx : -1;
   }
 
   static List<List<LayoutPiece>> _clusterRows(List<LayoutPiece> pieces) {
@@ -92,9 +119,7 @@ class PdfTextLayout {
   static List<String> _joinRows(List<List<LayoutPiece>> rows) {
     final out = <String>[];
     for (final row in rows) {
-      final ordered = List<LayoutPiece>.from(row)
-        ..sort((a, b) => a.left.compareTo(b.left));
-      final line = _joinRow(ordered);
+      final line = _joinRow(_sortByLeft(row));
       if (line.isNotEmpty) out.add(line);
     }
     return out;

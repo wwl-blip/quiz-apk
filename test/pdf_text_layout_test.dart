@@ -39,8 +39,8 @@ void main() {
       final pieces = <LayoutPiece>[];
       for (var i = 0; i < 10; i++) {
         final y = 40.0 + i * 20;
-        pieces.add(LayoutPiece(top: y, left: 40, right: 260, fontSize: 10, text: 'L$i'));
-        pieces.add(LayoutPiece(top: y, left: 320, right: 540, fontSize: 10, text: 'R$i'));
+        pieces.add(LayoutPiece(top: y, left: 40, right: 240, fontSize: 10, text: 'L$i'));
+        pieces.add(LayoutPiece(top: y, left: 360, right: 560, fontSize: 10, text: 'R$i'));
       }
       final lines = PdfTextLayout.rebuildLines(pieces, pageWidth: 595.5);
       expect(lines.length, 20);
