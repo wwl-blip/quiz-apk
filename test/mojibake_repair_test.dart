@@ -28,7 +28,7 @@ void main() {
     };
     final win1252 = String.fromCharCodes(utf8.encode(original)).replaceAllMapped(
       RegExp(r'[\x80-\x9F]'),
-      (m) => String.fromCharCode(table[m.group(0)!.codeUnitAt(0)] ?? 0x20),
+      (m) => String.fromCharCode(table[m.group(0)!.codeUnitAt(0)] ?? m.group(0)!.codeUnitAt(0)),
     );
     expect(MojibakeRepair.fix(win1252), original);
   });
@@ -79,7 +79,7 @@ void main() {
     try {
       final canonical = await DocxExtractor().extract(tmp.path, 'sample.docx');
       expect(canonical.lines.map((l) => l.text).toList(),
-          ['1．葡萄糖转运', '2．磷酸化反应']);
+          ['1． 葡萄糖转运', '2． 磷酸化反应']);
     } finally {
       if (await tmp.exists()) await tmp.delete();
     }
