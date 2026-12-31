@@ -5,6 +5,9 @@ import '../core/theme.dart';
 import 'screens/backup_screen.dart';
 import 'screens/import_screen.dart';
 import 'screens/library_screen.dart';
+import 'screens/mistakes_screen.dart';
+import 'screens/quiz_setup_screen.dart';
+import 'screens/recite_screen.dart';
 import 'screens/review_screen.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
@@ -16,35 +19,53 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   int _tab = 0;
-  String? _reviewDocId;
 
   void openReview(String docId) {
-    setState(() {
-      _reviewDocId = docId;
-      _tab = 3;
-    });
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => ReviewScreen(documentId: docId, onBack: () => Navigator.pop(context)),
+      ),
+    );
+  }
+
+  void openImport() {
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(builder: (_) => const ImportScreen()),
+    );
+  }
+
+  void openBackup() {
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(builder: (_) => const BackupScreen()),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final pages = <Widget>[
-      LibraryScreen(onOpenReview: openReview),
-      const ImportScreen(),
-      const BackupScreen(),
-      if (_reviewDocId != null)
-        ReviewScreen(documentId: _reviewDocId!, onBack: () => setState(() => _tab = 0)),
+      LibraryScreen(
+        onOpenReview: openReview,
+        onOpenImport: openImport,
+        onOpenBackup: openBackup,
+      ),
+      const QuizSetupScreen(),
+      const ReciteScreen(),
+      const MistakesScreen(),
     ];
-    final safeTab = _tab < pages.length ? _tab : 0;
 
     return Scaffold(
-      body: IndexedStack(index: safeTab, children: pages),
+      body: IndexedStack(index: _tab, children: pages),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: safeTab >= 3 ? 0 : safeTab,
+        selectedIndex: _tab,
         onDestinationSelected: (i) => setState(() => _tab = i),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.library_books_outlined), label: '题库'),
-          NavigationDestination(icon: Icon(Icons.file_upload_outlined), label: '导入'),
-          NavigationDestination(icon: Icon(Icons.backup_outlined), label: '备份'),
+          NavigationDestination(icon: Icon(Icons.edit_note_outlined), label: '刷题'),
+          NavigationDestination(icon: Icon(Icons.menu_book_outlined), label: '背诵'),
+          NavigationDestination(icon: Icon(Icons.error_outline), label: '错题'),
         ],
       ),
     );

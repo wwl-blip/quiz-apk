@@ -68,7 +68,13 @@ class BackupService {
               conflictAlgorithm: ConflictAlgorithm.ignore);
           if (inserted > 0) restoredDocs++;
         }
-        for (final table in ['questions', 'attempts', 'mistakes', 'recite_progress']) {
+        for (final table in [
+          'questions',
+          'attempts',
+          'mistakes',
+          'recite_progress',
+          'recite_marks',
+        ]) {
           final rows = await backupDb.query(table);
           for (final r in rows) {
             await txn.insert(table, r,

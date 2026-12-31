@@ -3,7 +3,7 @@ import 'package:sqflite/sqflite.dart';
 
 /// SQLite 数据库（零代码生成，手写 schema 与索引）。
 class AppDatabase {
-  static const int version = 1;
+  static const int version = 2;
   static AppDatabase? _instance;
   final String path;
 
@@ -31,6 +31,7 @@ class AppDatabase {
       dbPath,
       version: version,
       onCreate: (database, v) async {
+        await _createPhase2Tables(database);
         await database.execute('''
           CREATE TABLE documents (
             id TEXT PRIMARY KEY,
@@ -107,8 +108,30 @@ class AppDatabase {
           )
         ''');
       },
+      onUpgrade: (database, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await _createPhase2Tables(database);
+        }
+      },
     );
     return AppDatabase(dbPath).._db = db;
+  }
+
+  /// Phase 2 增量表与索引（幂等，v1 升级时直接补齐，不触碰 Phase 1 数据）。
+  static Future<void> _createPhase2Tables(Database database) async {
+    await database.execute('''
+      CREATE TABLE IF NOT EXISTS recite_marks (
+        question_id TEXT PRIMARY KEY,
+        mark TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      )
+    ''');
+    await database.execute(
+      'CREATE INDEX IF NOT EXISTS idx_attempts_session ON attempts(session_id, answered_at)',
+    );
+    await database.execute(
+      'CREATE INDEX IF NOT EXISTS idx_mistakes_active ON mistakes(is_active, last_wrong_at)',
+    );
   }
 
   Database? _db;

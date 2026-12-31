@@ -8,14 +8,35 @@ import '../providers.dart';
 
 class LibraryScreen extends ConsumerWidget {
   final void Function(String docId) onOpenReview;
+  final VoidCallback onOpenImport;
+  final VoidCallback onOpenBackup;
 
-  const LibraryScreen({super.key, required this.onOpenReview});
+  const LibraryScreen({
+    super.key,
+    required this.onOpenReview,
+    required this.onOpenImport,
+    required this.onOpenBackup,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final docsAsync = ref.watch(documentsProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('我的题库')),
+      appBar: AppBar(
+        title: const Text('我的题库'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.file_upload_outlined),
+            tooltip: '导入题库',
+            onPressed: onOpenImport,
+          ),
+          IconButton(
+            icon: const Icon(Icons.backup_outlined),
+            tooltip: '备份与恢复',
+            onPressed: onOpenBackup,
+          ),
+        ],
+      ),
       body: docsAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('加载失败：$e')),

@@ -37,6 +37,20 @@ class SqliteDocumentRepository implements DocumentRepository {
   Future<void> delete(String id) async {
     final d = await _d;
     await d.transaction((txn) async {
+      final qRows = await txn.query('questions',
+          columns: ['id'], where: 'document_id = ?', whereArgs: [id]);
+      final qIds = qRows.map((r) => r['id'] as String).toList();
+      if (qIds.isNotEmpty) {
+        final placeholders = List.filled(qIds.length, '?').join(',');
+        await txn.delete('attempts',
+            where: 'question_id IN ($placeholders)', whereArgs: qIds);
+        await txn.delete('mistakes',
+            where: 'question_id IN ($placeholders)', whereArgs: qIds);
+        await txn.delete('recite_marks',
+            where: 'question_id IN ($placeholders)', whereArgs: qIds);
+      }
+      await txn.delete('recite_progress',
+          where: 'document_id = ?', whereArgs: [id]);
       await txn.delete('questions', where: 'document_id = ?', whereArgs: [id]);
       await txn.delete('documents', where: 'id = ?', whereArgs: [id]);
     });
