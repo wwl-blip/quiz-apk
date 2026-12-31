@@ -5,6 +5,7 @@ import 'package:syncfusion_flutter_pdf/pdf.dart';
 
 import '../../domain/entities/document.dart';
 import 'canonical_document.dart';
+import 'mojibake_repair.dart';
 import 'ocr_extractor.dart';
 import 'text_extractor.dart';
 
@@ -26,9 +27,9 @@ class PdfExtractor implements TextExtractor {
     final extractor = PdfTextExtractor(pdf);
     try {
       for (var i = 0; i < pdf.pages.count; i++) {
-        if (countMeaningfulChars(
-                extractor.extractText(startPageIndex: i, endPageIndex: i)) <
-            minCharsPerPage) {
+        final raw = extractor.extractText(startPageIndex: i, endPageIndex: i);
+        if (countMeaningfulChars(raw) < minCharsPerPage ||
+            MojibakeRepair.looksGarbled(raw)) {
           return true;
         }
       }
@@ -52,7 +53,9 @@ class PdfExtractor implements TextExtractor {
         final text = TextUtils.normalize(
             extractor.extractText(startPageIndex: i, endPageIndex: i));
         pages.add(text);
-        if (countMeaningfulChars(text) < minCharsPerPage) {
+        // 文本层乱码且无法自动还原时，交给端侧 OCR 重建文本
+        if (countMeaningfulChars(text) < minCharsPerPage ||
+            MojibakeRepair.looksGarbled(text)) {
           scannedPages.add(i + 1);
         }
       }
@@ -64,10 +67,10 @@ class PdfExtractor implements TextExtractor {
     var ocrUsed = false;
     if (scannedPages.isNotEmpty) {
       if (ocrExtractor == null) {
-        warnings.add('检测到 ${scannedPages.length} 个文字稀疏页，后台解析未启用 OCR；请确认文档为文本型 PDF');
+        warnings.add('检测到 ${scannedPages.length} 个扫描或字体编码乱码页，后台解析未启用 OCR；文本型 PDF 请确认字体编码兼容');
       } else {
         ocrUsed = true;
-        warnings.add('检测到 ${scannedPages.length} 个扫描页，已启用端侧 OCR；公式与选项请重点校对');
+        warnings.add('检测到 ${scannedPages.length} 个扫描/乱码页，已启用端侧 OCR；公式与选项请重点校对');
         try {
           final ocrResult = await ocrExtractor!.ocrPages(
             filePath: filePath,

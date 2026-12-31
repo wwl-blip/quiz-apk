@@ -1,4 +1,5 @@
 import 'canonical_document.dart';
+import 'mojibake_repair.dart';
 
 /// 抽取器接口：把本地文件归一化为 CanonicalDocument。
 abstract class TextExtractor {
@@ -7,8 +8,36 @@ abstract class TextExtractor {
 
 /// 文本清洗与通用识别工具（纯函数，便于单测）。
 class TextUtils {
+  /// 全角数字与拉丁字母归一化为半角，避免 "１．" 之类题号无法识别。
+  static String normalizeChars(String s) {
+    if (s.isEmpty) return s;
+    final fixed = MojibakeRepair.fix(s);
+    var needFold = false;
+    bool isFullwidthAlnum(int r) =>
+        (r >= 0xFF10 && r <= 0xFF19) ||
+        (r >= 0xFF21 && r <= 0xFF3A) ||
+        (r >= 0xFF41 && r <= 0xFF5A);
+    for (final r in fixed.runes) {
+      if (isFullwidthAlnum(r)) {
+        needFold = true;
+        break;
+      }
+    }
+    if (!needFold) return fixed;
+    final buf = StringBuffer();
+    for (final r in fixed.runes) {
+      if (isFullwidthAlnum(r)) {
+        buf.writeCharCode(r - 0xFEE0);
+      } else {
+        buf.writeCharCode(r);
+      }
+    }
+    return buf.toString();
+  }
+
   /// 统一换行、全角空格、压缩行尾空白，保留公式中的空格语义。
-  static String normalize(String s) => s
+  /// 同时自动修复 UTF-8 被按 Latin-1/Windows-1252 解码产生的乱码。
+  static String normalize(String s) => normalizeChars(s)
       .replaceAll('\r\n', '\n')
       .replaceAll('\r', '\n')
       .replaceAll('\u00A0', ' ')
@@ -18,7 +47,7 @@ class TextUtils {
       .join('\n');
 
   /// 行首/行尾空白清理（不破坏缩进含义较多的公式行）。
-  static String cleanLine(String line) => line
+  static String cleanLine(String line) => normalizeChars(line)
       .replaceAll('\u00A0', ' ')
       .replaceAll('\u3000', ' ')
       .replaceAll(RegExp(r'\s+'), ' ')
