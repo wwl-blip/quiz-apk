@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../application/recite_service.dart';
 import '../../core/theme.dart';
 import '../../domain/entities/question.dart';
 import '../../domain/entities/study.dart';
+import '../app.dart';
 import '../providers.dart';
 import '../widgets/latex_text.dart';
 import '../widgets/study_widgets.dart';

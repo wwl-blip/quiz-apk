@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../application/quiz_service.dart';
 import '../../core/theme.dart';
 import '../../domain/entities/question.dart';
 import '../../domain/entities/study.dart';
