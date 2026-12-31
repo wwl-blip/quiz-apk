@@ -49,7 +49,11 @@ void main() {
     const xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<w:document><w:t>1．普通生物化学考研真题</w:t></w:document>';
     expect(DocxExtractor.decodeXmlBytes(utf8.encode(xml)), contains('普通生物化学'));
-    final utf16Bytes = [0xFF, 0xFE, ...utf16le.encode(xml)];
+    final utf16Bytes = <int>[0xFF, 0xFE];
+    for (final u in xml.codeUnits) {
+      utf16Bytes.add(u & 0xFF);
+      utf16Bytes.add(u >> 8);
+    }
     expect(DocxExtractor.decodeXmlBytes(utf16Bytes), contains('普通生物化学'));
   });
 

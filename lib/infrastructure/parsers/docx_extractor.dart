@@ -132,14 +132,14 @@ class DocxExtractor implements TextExtractor {
       return utf8.decode(bytes.sublist(3));
     }
     if (bytes.length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE) {
-      return utf16le.decode(bytes.sublist(2));
+      return _decodeUtf16(bytes.sublist(2), true);
     }
     if (bytes.length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF) {
-      return utf16be.decode(bytes.sublist(2));
+      return _decodeUtf16(bytes.sublist(2), false);
     }
     final headLen = bytes.length < 256 ? bytes.length : 256;
     final head = String.fromCharCodes(bytes.sublist(0, headLen));
-    final encMatch = RegExp(r'encoding\s*=\s*["\']([A-Za-z0-9_\-]+)["\']')
+    final encMatch = RegExp(r'encoding\s*=\s*["\x27]([A-Za-z0-9_\-]+)["\x27]')
         .firstMatch(head);
     if (encMatch != null) {
       final enc = Encoding.getByName(encMatch.group(1)!);
@@ -159,6 +159,16 @@ class DocxExtractor implements TextExtractor {
       } catch (_) {}
     }
     return MojibakeRepair.fix(String.fromCharCodes(bytes));
+  }
+
+  static String _decodeUtf16(List<int> bytes, bool littleEndian) {
+    final units = <int>[];
+    for (var i = 0; i + 1 < bytes.length; i += 2) {
+      units.add(littleEndian
+          ? bytes[i] | (bytes[i + 1] << 8)
+          : (bytes[i] << 8) | bytes[i + 1]);
+    }
+    return String.fromCharCodes(units);
   }
 
   static String? _attr(XmlElement element, String local) {
