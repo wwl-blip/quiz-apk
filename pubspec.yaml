@@ -20,7 +20,7 @@ dependencies:
   share_plus: ^10.0.2
 
   # 文档抽取
-  syncfusion_flutter_pdf: ^34.2.5
+  syncfusion_flutter_pdf: ^33.2.13
   pdfx: ^2.11.1
   xml: ^6.5.0
   html: ^0.15.4
